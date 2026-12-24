@@ -1,0 +1,12 @@
+# What is NOT uploaded to Expo when building the app. Replaces .gitignore for EAS builds.
+/server/
+/firmware/
+/legacy/
+node_modules/
+.env
+.env.*
+.expo/
+dist/
+/mobile/android/
+/mobile/ios/
+*.log
