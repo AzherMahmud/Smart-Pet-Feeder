@@ -50,6 +50,19 @@ export const configSchema = z.strictObject({
 
 export type DeviceConfig = z.infer<typeof configSchema>;
 
+/**
+ * The owner's measurements of the food jar. Two values were not measured and are estimates,
+ * continuing the line from the nearest two points: the empty distance, and the weight when full.
+ */
+const jarPoints = [
+  { mm: 146, g: 0 }, // estimated distance
+  { mm: 132, g: 100 },
+  { mm: 118, g: 200 },
+  { mm: 84, g: 400 },
+  { mm: 49, g: 650 },
+  { mm: 35, g: 750 }, // full; estimated weight
+];
+
 /** Servo angles, target temperature, UTC+6 and water points come from the original system. */
 export const defaultConfig: DeviceConfig = {
   schedules: [
@@ -61,7 +74,7 @@ export const defaultConfig: DeviceConfig = {
   targetTempC: 25,
   tzOffsetMin: 360,
   feed: { cycles: 10, closedDeg: 40, openDeg: 70 },
-  jar: { points: [], lowPct: 20, emptyPct: 5 },
+  jar: { points: jarPoints, lowPct: 20, emptyPct: 5 },
   tray: { points: [], lowPct: 25, emptyPct: 10 },
   water: {
     points: [400, 1400, 1950, 2020, 2175],

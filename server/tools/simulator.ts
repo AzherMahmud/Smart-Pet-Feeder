@@ -9,7 +9,7 @@ const [key, server = 'http://localhost:8080'] = process.argv.slice(2);
 if (!key) { console.error('Usage: npm run simulate -- <device key> [server address]'); process.exit(1); }
 
 const hw = `SIM-${key.slice(3, 11)}`;
-let cfg: any = null, rev = 0, jar = 1400, tray = 40, water = 70, gate = 'closed', refill = 'off', status = 'Ready';
+let cfg: any = null, rev = 0, jar = 500, tray = 40, water = 70, gate = 'closed', refill = 'off', status = 'Ready';
 let lastMinute = -1, stopped = false;
 const started = Date.now();
 
@@ -33,7 +33,10 @@ function connect() {
   const level = (g: number, full: number, c: any) => {
     const cal = c?.points?.length >= 2;
     const max = cal ? c.points.at(-1).g : full;
-    return { mm: Math.round(250 - (g / full) * 200), g: cal ? Math.round(g) : null,
+    // The distance the sensor would measure for this weight, from the same calibration.
+    const i = cal ? Math.max(1, c.points.findIndex((p: any) => p.g >= g)) : 0;
+    const [a, b] = cal ? [c.points[i - 1], c.points[i]] : [{ mm: 250, g: 0 }, { mm: 50, g: full }];
+    return { mm: Math.round(a.mm + ((g - a.g) / (b.g - a.g)) * (b.mm - a.mm)), g: cal ? Math.round(g) : null,
       pct: cal ? Math.min(100, Math.round((g / max) * 100)) : null, st: cal ? 'ok' : 'uncal' };
   };
 
@@ -50,7 +53,7 @@ function connect() {
       cfg.schedules.forEach((s: any, i: number) => { if (s.enabled && s.hour * 60 + s.minute === minute) feed('ABC'[i]); });
     }
     const temp = Math.round((27 + Math.sin(Date.now() / 60_000) * 2) * 10) / 10;
-    send({ t: 'tele', jar: level(jar, 2000, cfg.jar), tray: level(tray, 200, cfg.tray),
+    send({ t: 'tele', jar: level(jar, 750, cfg.jar), tray: level(tray, 200, cfg.tray),
       water: { raw: Math.round(400 + water * 17), pct: Math.round(water), st: 'ok' }, temp, gate, refill,
       cooling: temp > cfg.targetTempC, clock: true, status, rssi: -58, ip: '192.168.1.50', ssid: 'Simulated',
       up: Math.floor((Date.now() - started) / 1000) });

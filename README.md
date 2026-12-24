@@ -31,6 +31,16 @@ npx expo start
 Scan the code with Expo Go on a phone on the same Wi-Fi. Enter the server address on the
 login screen and create an account.
 
+**Expo Go says "Something went wrong"?** Windows is usually blocking the phone, because the
+network is set to Public. Open PowerShell as administrator, run this, then scan again:
+
+```
+Set-NetConnectionProfile -InterfaceAlias "Ethernet" -NetworkCategory Private
+```
+
+Only do this on your own home network. If it still fails, update Expo Go: it must support
+Expo SDK 58.
+
 ## 3. Wire the ESP32
 
 New connections (all pins are in `firmware/pet_feeder/config.h`):
@@ -64,7 +74,8 @@ Automatic refill is on by default and starts below 20%.
 2. A new feeder starts in setup mode. Later, hold the button for 3 seconds.
 3. Join the Wi-Fi network shown on the LCD, using the password shown there.
 4. Open `http://192.168.4.1`, then enter your Wi-Fi, the key and the server address.
-5. In the app, calibrate the jar and the tray. Until then they show no grams.
+5. In the app, open **Edit calibration** for the jar and correct the two estimated rows: the
+   empty distance (0 g) and the full weight. Calibrate the tray too; until then it shows no grams.
 
 ## Testing without hardware
 

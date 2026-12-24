@@ -11,7 +11,7 @@ struct ContainerConfig {
 
 struct SlotConfig { bool enabled = false; int hour = 0, minute = 0; };
 
-/** Settings edited in the app. The defaults match the server's. */
+/** Settings edited in the app. Calibration arrives from the server on the first connection. */
 struct FeederConfig {
   SlotConfig slots[3];
   int intervalMin = 0;

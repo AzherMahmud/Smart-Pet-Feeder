@@ -3,6 +3,7 @@ import type { ContainerConfig, Device, FeedEvent, FoodLevel, Slot } from './type
 export type Tone = 'good' | 'warning' | 'critical' | 'neutral';
 
 export const grams = (g: number) => (g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`);
+export const cm = (mm: number) => `${(mm / 10).toFixed(1)} cm`;
 const two = (n: number) => String(n).padStart(2, '0');
 export const slotTime = (s: Slot) => `${two(s.hour)}:${two(s.minute)}`;
 

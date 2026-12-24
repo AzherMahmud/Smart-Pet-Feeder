@@ -4,6 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { WebSocket } from 'ws';
 import { buildApp } from '../src/app.ts';
 import { migrate, type Db } from '../src/db.ts';
+import { configSchema, defaultConfig } from '../src/deviceConfig.ts';
 
 // Runs on an in-memory PostgreSQL. The real Neon database is never touched.
 let base = '', pg: PGlite, server: Awaited<ReturnType<typeof buildApp>>;
@@ -148,6 +149,12 @@ test('live data reaches the owner only', async () => {
   assert.equal(got.length, 0);
   const { body } = await api('GET', `/devices/${d.id}/readings?range=24h`, alice);
   assert.equal(body.length, 1); assert.equal(body[0].jarG, 900);
+});
+
+test('the default settings pass their own validation, and new feeders get the jar calibration', async () => {
+  assert.deepEqual(configSchema.parse(defaultConfig), defaultConfig);
+  const { device: d } = await addDevice(await signup());
+  assert.deepEqual(d.config.jar.points.find((p: any) => p.g === 400), { mm: 84, g: 400 });
 });
 
 test('settings are validated, sent to the device and acknowledged', async () => {

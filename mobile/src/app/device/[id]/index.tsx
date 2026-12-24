@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { Button, Card, confirm, Loading, Notice, Pill, Row, Screen, Txt, useAction } from '@/components/ui';
 import { Vessel } from '@/components/Vessel';
 import { useDevice, useDevices } from '@/lib/devices';
-import { ago, connection, foodState, grams, slotTime, waterState } from '@/lib/format';
+import { ago, cm, connection, foodState, grams, slotTime, waterState } from '@/lib/format';
 import { useTheme } from '@/lib/theme';
 import type { ContainerConfig, FoodLevel } from '@/lib/types';
 
@@ -115,7 +115,7 @@ function FoodCard({ title, kind, level, config, onCalibrate }: {
       <View style={{ flex: 1, gap: 6 }}>
         <Txt size="heading">{title}</Txt>
         <Txt size="hero">{level?.g == null ? '–' : grams(level.g)}</Txt>
-        {level?.pct != null && full ? <Txt size="small" soft>{level.pct}% of {grams(full)}</Txt> : null}
+        {level?.pct != null && full ? <Txt size="small" soft>{level.pct}% of {grams(full)}{level.mm === null ? '' : `, ${cm(level.mm)} from sensor`}</Txt> : null}
         <Pill {...foodState(level, config)} />
         <Txt size="small" bold color={t.primary} onPress={onCalibrate} accessibilityRole="button" style={{ paddingVertical: 6 }}>
           {config.points.length ? 'Edit calibration' : 'Calibrate to see grams'}
