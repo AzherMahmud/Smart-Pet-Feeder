@@ -1,0 +1,48 @@
+import { z } from 'zod';
+
+/** Messages the ESP32 sends. Anything that does not match is ignored. */
+const num = z.number().nullable();
+const level = z.object({ mm: num, g: num, pct: num, st: z.enum(['ok', 'uncal', 'fault']) });
+
+export const telemetrySchema = z.object({
+  jar: level,
+  tray: level,
+  water: z.object({ raw: z.number(), pct: num, st: z.enum(['ok', 'fault']) }),
+  temp: num,
+  gate: z.enum(['closed', 'open', 'feeding']),
+  refill: z.enum(['off', 'on', 'fault']),
+  cooling: z.boolean(),
+  clock: z.boolean(),
+  status: z.string().max(80),
+  rssi: z.number(),
+  ip: z.string().max(45),
+  ssid: z.string().max(32),
+  up: z.number(),
+});
+export type Telemetry = z.infer<typeof telemetrySchema>;
+
+export const helloSchema = z.object({
+  t: z.literal('hello'),
+  key: z.string().max(100),
+  hw: z.string().min(4).max(40),
+  fw: z.string().max(20),
+  rev: z.int(),
+});
+
+export const deviceMessage = z.discriminatedUnion('t', [
+  telemetrySchema.extend({ t: z.literal('tele') }),
+  z.object({
+    t: z.literal('feed'),
+    id: z.string().min(1).max(40),
+    at: z.number(),
+    trigger: z.enum(['A', 'B', 'C', 'interval', 'manual']),
+    result: z.enum(['done', 'done_unchecked', 'jar_empty', 'tray_full', 'no_reading']),
+    before: num,
+    after: num,
+  }),
+  z.object({ t: z.literal('cfgAck'), rev: z.int() }),
+  z.object({ t: z.literal('cmdAck'), id: z.string().max(40), ok: z.boolean(), msg: z.string().max(100) }),
+]);
+export type FeedMessage = Extract<z.infer<typeof deviceMessage>, { t: 'feed' }>;
+
+export const COMMANDS = ['feed', 'gate_open', 'gate_close', 'refill_reset', 'beep'] as const;
