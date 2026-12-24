@@ -66,7 +66,10 @@ function connect() {
       console.log('Command:', m.name);
       let ok = true;
       if (m.name === 'feed') ok = feed('manual');
-      if (m.name === 'gate_open') { gate = 'open'; status = 'Gate open'; }
+      if (m.name === 'gate_open') {
+        gate = 'open'; status = 'Gate open';
+        setTimeout(() => { if (gate === 'open') { gate = 'closed'; status = 'Gate closed'; } }, 10_000);
+      }
       if (m.name === 'gate_close') { gate = 'closed'; status = 'Gate closed'; }
       send({ t: 'cmdAck', id: m.id, ok, msg: ok ? 'OK' : 'Already feeding' });
     }

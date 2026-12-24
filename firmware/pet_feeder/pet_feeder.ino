@@ -30,7 +30,7 @@ void setup() {
   WiFi.setAutoReconnect(true);
   configTime(0, 0, "asia.pool.ntp.org", "pool.ntp.org"); // UTC; the app sets the time zone
 
-  const Network& n = Settings::network;
+  const NetworkSettings& n = Settings::network;
   if (n.complete()) {
     WiFi.begin(n.ssid.c_str(), n.password.length() ? n.password.c_str() : nullptr);
     Cloud::configure(n.server, n.key);

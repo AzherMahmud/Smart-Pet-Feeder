@@ -17,7 +17,7 @@ static DNSServer dns;
 static bool running = false, routesReady = false;
 static Step step = Step::Form;
 static unsigned long stepSince = 0, lastUsed = 0;
-static Network pending;
+static NetworkSettings pending;
 
 bool active() { return running; }
 static void go(Step s) { step = s; stepSince = millis(); }
@@ -41,7 +41,7 @@ static bool allowed() {
 static void handleInfo() {
   if (!allowed()) return;
   JsonDocument d;
-  const Network& n = Settings::network;
+  const NetworkSettings& n = Settings::network;
   d["ssid"] = n.ssid;
   d["name"] = n.name;
   d["server"] = n.server;
@@ -63,8 +63,8 @@ static void handleStatus() {
 
 static void handleSave() {
   if (!allowed()) return;
-  Network n;
-  const Network& old = Settings::network;
+  NetworkSettings n;
+  const NetworkSettings& old = Settings::network;
   n.ssid = web.arg("ssid");
   n.password = web.arg("password");
   n.name = web.arg("name");
@@ -117,6 +117,7 @@ void open() {
   }
   web.begin();
   Display::setup(ssid, "Pass: " + password);
+  Serial.printf("Setup mode: join %s with password %s, then open http://192.168.4.1\n", ssid.c_str(), password.c_str());
 }
 
 void close() {
@@ -140,7 +141,8 @@ void loop() {
 
   switch (step) {
     case Step::JoiningWifi:
-      if (WiFi.status() == WL_CONNECTED) {
+      if (waited < 1500) break; // the previous connection may still be closing
+      if (WiFi.status() == WL_CONNECTED && WiFi.SSID() == pending.ssid) {
         Settings::saveNetwork(pending); // only saved once the Wi-Fi details are known to work
         Cloud::configure(pending.server, pending.key);
         go(Step::JoiningServer);

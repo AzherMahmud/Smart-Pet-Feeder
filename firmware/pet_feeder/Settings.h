@@ -26,7 +26,7 @@ struct FeederConfig {
 };
 
 /** Settings entered in the setup page. */
-struct Network {
+struct NetworkSettings {
   String ssid, password, name, key, server;
   bool complete() const { return ssid.length() && key.length() && server.length(); }
 };
@@ -35,11 +35,11 @@ struct Network {
 namespace Settings {
   extern FeederConfig config;
   extern int revision;
-  extern Network network;
+  extern NetworkSettings network;
 
   void load();
   bool applyConfig(const String& json, int rev); // false if the JSON is not usable
-  void saveNetwork(const Network& n);
+  void saveNetwork(const NetworkSettings& n);
   void saveName(const String& name);
 
   // The minute each slot last fed, so a restart cannot feed twice.

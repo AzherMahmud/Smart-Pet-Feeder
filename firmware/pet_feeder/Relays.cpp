@@ -2,6 +2,7 @@
 #include "Sensors.h"
 #include "Settings.h"
 #include "config.h"
+#include <driver/gpio.h>
 
 namespace Relays {
 static bool refilling = false, fault = false, cool = false;
@@ -11,8 +12,11 @@ static void set(int pin, bool on) { digitalWrite(pin, on ? LOW : HIGH); }
 
 void begin() {
   for (int pin : {PIN_RELAY_WATER, PIN_RELAY_COOLING}) {
-    digitalWrite(pin, HIGH); // off, set before the pin becomes an output so the relay does not click on
+    // Off (HIGH) before the pin becomes an output, so the relay does not click on at power-up.
+    // digitalWrite() ignores a pin that is not an output yet, so this uses the ESP-IDF call.
+    gpio_set_level((gpio_num_t)pin, 1);
     pinMode(pin, OUTPUT);
+    digitalWrite(pin, HIGH);
   }
 }
 

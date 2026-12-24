@@ -6,7 +6,7 @@
 namespace Settings {
 FeederConfig config;
 int revision = 0;
-Network network;
+NetworkSettings network;
 static Preferences store;
 static uint32_t fired[3];
 
@@ -71,7 +71,7 @@ bool applyConfig(const String& json, int rev) {
   return true;
 }
 
-void saveNetwork(const Network& n) {
+void saveNetwork(const NetworkSettings& n) {
   // A different key means a different device entry, whose settings must be fetched again.
   if (n.key != network.key) {
     revision = 0;

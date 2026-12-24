@@ -117,7 +117,38 @@ Expo app  <--HTTPS + WebSocket-->  Node server  <--WebSocket-->  many ESP32s
   The ESP32 has no battery clock: after a power cut it needs internet once to learn the time.
 - Water calibration defaults are the owner's measured values: 400, 1400, 1950, 2020, 2175.
 
-### Implementation order
+### How the parts work together
 
-1. Preserve and document. 2. Server and database. 3. Firmware. 4. Setup portal.
-5. Mobile app. 6. End-to-end test with a simulated device, then real hardware.
+- **Key:** `PF-<device id>-<32 random characters>`. The server stores only a SHA-256 hash.
+  The first ESP32 chip to use a key owns it; another chip with the same key is refused.
+- **Device messages** (`/ws/device`, JSON): the ESP32 sends `hello`, `tele` every 2 s, `feed`,
+  `cfgAck`, `cmdAck`. The server sends `welcome`, `cfg`, `cmd`, `ack`, `denied`.
+  Schema: `server/src/protocol.ts`.
+- **Settings** have a revision number. Changes made while a feeder is offline are delivered
+  when it reconnects. Schema and limits: `server/src/deviceConfig.ts`.
+- **App messages** (`/ws/app`): the app sends its session token, then receives live updates.
+- **History** is one sample every 15 minutes, kept for 90 days.
+- **Alerts** need 3 matching readings in a row to open or close.
+
+### Feeding rules
+
+- Jar empty: never feeds, and raises an alert.
+- Tray has food: feed times and repeat feeding skip; "Feed now" still works.
+- Tray sensor failed or not calibrated: feed times still run, repeat feeding does not.
+- The gate closes by itself 10 seconds after "Open".
+
+### Source map
+
+- `server/src/app.ts` API routes; `hub.ts` live connections; `alerts.ts` alert rules;
+  `secrets.ts` hashing and keys; `schema.sql` tables; `test/` tests; `tools/simulator.ts` fake feeder
+- `firmware/pet_feeder/config.h` pins; `Sensors` measuring; `Feeder` gate, rules and feed times;
+  `Relays` refill and cooling; `Portal` setup page; `Cloud` server link; `Display` LCD; `Settings` flash storage
+- `mobile/src/app` screens; `mobile/src/lib` data and connection; `mobile/src/components` shared UI
+
+### Known limits
+
+- Wi-Fi details and the key are stored unencrypted in the ESP32's flash. Someone holding the
+  board could read them. Encrypting requires permanently changing the chip (eFuses).
+- With an `http://` server address, traffic on the local network is not encrypted. Use
+  `https://` for anything beyond home testing.
+- No password reset by email and no phone push notifications yet.
