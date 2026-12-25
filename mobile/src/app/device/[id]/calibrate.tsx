@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { ServoButtons } from '@/components/ServoButtons';
 import { Button, Card, Field, Loading, Notice, Row, Screen, Stepper, Txt, useAction } from '@/components/ui';
 import { useDevice, useDevices } from '@/lib/devices';
@@ -84,70 +84,72 @@ function useSave(d: Device) {
 
 const parse = (text: string) => (text.trim() ? Number(text.trim().replace(',', '.')) : NaN);
 
+interface FoodRow { key: number; g: string; cm: string }
+
+/** Works like the water page: the live reading on top, and a button on every row to store it. */
 function Food({ device: d }: { device: Device }) {
   const t = useTheme();
   const config = d.config.jar;
-  const [points, setPoints] = useState<CalPoint[]>(config.points);
-  const [distance, setDistance] = useState('');
-  const [weight, setWeight] = useState('');
+  const [rows, setRows] = useState<FoodRow[]>(() =>
+    (config.points.length ? config.points.map((p) => ({ g: String(p.g), cm: (p.mm / 10).toFixed(1) })) : [{ g: '0', cm: '' }, { g: '', cm: '' }])
+      .map((r, key) => ({ ...r, key })));
   const { busy, error, save, setError } = useSave(d);
-  const live = d.online ? (d.live?.jar.mm ?? null) : null;
+  const jar = d.live?.jar;
+  const live = d.online ? (jar?.mm ?? null) : null;
+  const set = (key: number, change: Partial<FoodRow>) => { setError(null); setRows(rows.map((r) => (r.key === key ? { ...r, ...change } : r))); };
 
-  const add = () => {
-    const mm = distance.trim() ? Math.round(parse(distance) * 10) : live;
-    const g = parse(weight);
-    if (mm === null) return setError('Enter the distance in cm. The sensor has no reading to use instead.');
-    if (!(mm >= 20 && mm <= 4000)) return setError('Enter a distance between 2 and 400 cm');
-    if (!(g >= 0 && g <= 50_000)) return setError('Enter the total weight of food in grams, or 0 for empty');
-    if (points.some((p) => (p.g < g && p.mm <= mm) || (p.g > g && p.mm >= mm)))
-      return setError('That distance does not fit the other rows. More food must give a shorter distance. Measure again, or remove the wrong row.');
-    setError(null);
-    setDistance('');
-    setWeight('');
-    setPoints([...points.filter((p) => p.g !== g), { mm, g }].sort((a, b) => a.g - b.g));
-  };
   const submit = () => {
-    if (points.length === 1) return setError('Add at least 2 rows');
-    if (points.length && points[0].g !== 0) return setError('Add a row with 0 g: the distance when the jar is empty.');
+    const points: CalPoint[] = [];
+    for (const r of rows) {
+      if (!r.g.trim() && !r.cm.trim()) continue; // an unused row
+      const g = parse(r.g), mm = Math.round(parse(r.cm) * 10);
+      if (!(g >= 0 && g <= 50_000)) return setError('Enter the food weight in grams on every row, or 0 for the empty jar.');
+      if (!(mm >= 20 && mm <= 4000)) return setError(`Enter a distance between 2 and 400 cm for ${g} g.`);
+      points.push({ mm, g });
+    }
+    points.sort((a, b) => a.g - b.g);
+    if (points.length < 2) return setError('Fill in at least 2 rows.');
+    if (points[0].g !== 0) return setError('Add a row with 0 g: the distance when the jar is empty.');
+    for (let i = 1; i < points.length; i++) {
+      const [less, more] = [points[i - 1], points[i]];
+      if (more.g === less.g) return setError(`There are two rows with ${more.g} g. Remove one.`);
+      if (more.mm >= less.mm) return setError(`${more.g} g must have a shorter distance than ${less.g} g. Measure one of them again.`);
+    }
     void save({ jar: { ...config, points } });
   };
 
   return (
-    <Screen footer={
-      <View style={{ gap: 10 }}>
-        {error && <Notice tone="critical">{error}</Notice>}
-        <Button label="Save calibration" busy={!!busy} onPress={submit} />
-      </View>
-    }>
-      <Txt soft>Each row says how much food is inside at a measured distance. The feeder works out the grams in between.</Txt>
-      <Card style={{ gap: 0 }}>
-        <Txt size="heading">Distance and weight</Txt>
-        {points.map((p, i) => (
-          <View key={p.g} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: t.line }}>
-            <Txt style={{ flex: 1, fontVariant: ['tabular-nums'] }}>{cm(p.mm)}</Txt>
-            <Txt bold style={{ flex: 1.4, fontVariant: ['tabular-nums'] }}>{p.g} g{p.g === 0 ? ' (empty)' : i === points.length - 1 ? ' (full)' : ''}</Txt>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${p.g} g`} hitSlop={6} onPress={() => { setError(null); setPoints(points.filter((x) => x !== p)); }}
-              style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-              <Ionicons name="trash-outline" size={20} color={t.critical} />
-            </Pressable>
-          </View>
-        ))}
-        {!points.length && <Txt size="small" soft style={{ paddingTop: 8 }}>No rows yet. Start with the empty jar (0 g).</Txt>}
-      </Card>
+    <Screen footer={<View style={{ gap: 10 }}>{error && <Notice tone="critical">{error}</Notice>}<Button label="Save calibration" busy={!!busy} onPress={submit} /></View>}>
+      <Txt soft>Put a known weight of food in the jar and level it. Wait about 5 seconds until the distance settles, then store it.</Txt>
       <Card>
-        <Txt size="heading">Add or replace a row</Txt>
+        <Txt size="small" soft>Distance right now</Txt>
+        <Txt size="hero" style={{ fontVariant: ['tabular-nums'] }}>{live === null ? '–' : cm(live)}</Txt>
         <Txt size="small" soft>
-          {live !== null ? `The sensor reads ${cm(live)} now. Leave the distance empty to use it.`
-            : d.online ? 'The sensor gives no reading. Check its wiring, or type a distance.' : 'The feeder is offline. You can still type a distance.'}
+          {live !== null ? (jar?.g == null ? 'From the sensor to the food.' : `From the sensor to the food. Saved calibration: ${jar.g} g.`)
+            : d.online ? 'The sensor gives no reading. Check its wiring, and that the food is 2 to 200 cm away.'
+              : `The feeder is offline.${jar?.mm == null ? '' : ` Its last distance was ${cm(jar.mm)}.`} You can still type the values.`}
         </Txt>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Field label="Distance (cm)" value={distance} onChangeText={setDistance} keyboardType="decimal-pad" inputMode="decimal"
-            placeholder={live === null ? '' : (live / 10).toFixed(1)} style={{ flex: 1 }} />
-          <Field label="Total food (g)" value={weight} onChangeText={setWeight} keyboardType="decimal-pad" inputMode="decimal" style={{ flex: 1 }} />
-        </View>
-        <Button kind="secondary" icon="add" label="Add row" onPress={add} disabled={points.length >= 10 && !points.some((p) => p.g === parse(weight))} />
       </Card>
-      <Txt size="small" soft>Level the food before measuring. A row with the same weight replaces the old one. The heaviest row counts as 100%.</Txt>
+      {rows.map((r) => {
+        const name = r.g.trim() ? `${r.g.trim()} g` : 'new row';
+        return (
+          <Card key={r.key}>
+            <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-end' }}>
+              <Field label={parse(r.g) === 0 ? 'Food (g), empty' : 'Food (g)'} value={r.g} onChangeText={(g) => set(r.key, { g })} keyboardType="decimal-pad" inputMode="decimal" style={{ flex: 1 }} />
+              <Field label="Distance (cm)" value={r.cm} onChangeText={(v) => set(r.key, { cm: v })} keyboardType="decimal-pad" inputMode="decimal" style={{ flex: 1 }} />
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${name}`} onPress={() => { setError(null); setRows(rows.filter((x) => x.key !== r.key)); }}
+                style={{ width: 44, height: 50, alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name="trash-outline" size={20} color={t.critical} />
+              </Pressable>
+            </View>
+            <Button kind="secondary" label={live === null ? 'Use current' : `Use current: ${cm(live)}`} hint={`Use current distance for ${name}`} disabled={live === null}
+              onPress={() => live !== null && set(r.key, { cm: (live / 10).toFixed(1) })} />
+          </Card>
+        );
+      })}
+      <Button kind="secondary" icon="add" label="Add row" disabled={rows.length >= 10}
+        onPress={() => setRows([...rows, { key: Math.max(-1, ...rows.map((r) => r.key)) + 1, g: '', cm: '' }])} />
+      <Txt size="small" soft>Enter the total food in the jar, not the amount you added. The heaviest row counts as 100%.</Txt>
     </Screen>
   );
 }
