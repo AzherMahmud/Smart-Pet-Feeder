@@ -23,6 +23,7 @@ long gmtOffset_sec = 6 * 3600;
 const int daylightOffset_sec = 0;
 
 Servo feederServo;
+Servo doorServo; // added: the cage door
 
 // New Features Hardware
 #define DHTPIN 23
@@ -70,6 +71,7 @@ bool settingsArrived = false;
 bool feedingNow = false;
 bool gateOpen = false;
 unsigned long gateOpenedAt = 0;
+int doorAngle = -1;           // where the door servo is now, -1 until it first moves
 unsigned long lastTempAt = 0;
 
 // Function declarations
@@ -83,6 +85,8 @@ bool dailyLimitReached();
 void stuckAlert();
 void feedNow();
 void closeGate();
+void setDoor(Settings::Door position);
+void moveDoor();
 void startFeed(const char* trigger);
 void endFeed();
 uint32_t localMinute();
@@ -115,6 +119,8 @@ void setup() {
   feederServo.attach(servoPin);
   feederServo.write(closedAngle);
   
+  if (Settings::door() != Settings::Door::Unknown) setDoor(Settings::door()); // as it was before the power cut
+  
   dht.begin();
 
   lcd.init();
@@ -124,6 +130,7 @@ void setup() {
 
   WiFi.persistent(false); // Settings stores the Wi-Fi details
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false); // answers the app faster
   if (Settings::network.hasKey()) {
     WiFi.begin(Settings::network.ssid.c_str(), Settings::network.password.c_str());
     Cloud::configure(Settings::network.key);
@@ -197,12 +204,14 @@ void loop() {
   updateClock();
   if (Portal::active()) showPortal();
   autoFeed();
-  waitMs(1000); // same pause as before; the new parts work during it
+  // Same 1 second pause as before, but it ends at once when the app asks for something.
+  unsigned long start = millis();
+  while (millis() - start < 1000 && !pendingCommand.length() && !settingsArrived) waitMs(1);
 }
 
 void updateClock() {
   struct tm timeinfo;
-  if (getLocalTime(&timeinfo)) {
+  if (getLocalTime(&timeinfo, 10)) { // without a limit it blocks for 5 seconds while the time is unknown
     hours = timeinfo.tm_hour;
     minutes = timeinfo.tm_min;
     seconds = timeinfo.tm_sec;
@@ -441,7 +450,17 @@ void onSettings() { settingsArrived = true; }
 
 const char* gateState() { return feedingNow || FeedLog::measuring() ? "feeding" : gateOpen ? "open" : "closed"; }
 
+const char* doorState() {
+  const Settings::Door d = Settings::door();
+  return d == Settings::Door::Unknown ? nullptr : d == Settings::Door::Open ? "open" : "closed";
+}
+
 const char* onCommand(const String& name) {
+  // The door has its own servo, so it does not wait for a feed or a measurement.
+  if (name == "door_open" || name == "door_close") {
+    setDoor(name == "door_open" ? Settings::Door::Open : Settings::Door::Closed);
+    return nullptr;
+  }
   if (name != "feed" && name != "gate_open" && name != "gate_close" && name != "beep") return "Unknown command";
   if (feedingNow || FeedLog::measuring() || pendingCommand.length()) return "The feeder is busy. Try again in a few seconds";
   if (name == "feed" && digitalRead(18) == LOW) {
@@ -473,6 +492,7 @@ void handleApp() {
     }
     gateOpen = true;
     gateOpenedAt = millis();
+    Cloud::publish();
   } else if (command == "gate_close") closeGate();
   else if (command == "beep") soundBuzzer(3, 150);
 
@@ -526,6 +546,8 @@ void startFeed(const char* trigger) {
   if (gateOpen) closeGate();
   feedingNow = true;
   FeedLog::start(trigger);
+  Cloud::publish(); // show it in the app before the gate moves
+  Cloud::loop();
 }
 
 void endFeed() {
@@ -538,6 +560,27 @@ void closeGate() {
   moveServoSlowly(openAngle, closedAngle);
   gateOpen = false;
   FeedLog::stop();
+  Cloud::publish();
+}
+
+/** Remembers where the door must be. moveDoor() takes it there. */
+void setDoor(Settings::Door position) {
+  Settings::saveDoor(position);
+  Cloud::publish();
+}
+
+/** Moves the cage door 1 degree per 10 ms, the same speed as the food gate, without stopping the rest. */
+void moveDoor() {
+  static unsigned long last = 0;
+  if (Settings::door() == Settings::Door::Unknown || millis() - last < 10) return;
+  const int target = Settings::door() == Settings::Door::Open ? Settings::config.doorOpenDeg : Settings::config.doorClosedDeg;
+  if (doorAngle == target) return;
+  last = millis();
+  if (doorAngle < 0) { // first move since power on: the servo's own position is not known
+    doorServo.attach(PIN_DOOR);
+    doorAngle = target;
+  } else doorAngle += target > doorAngle ? 1 : -1;
+  doorServo.write(doorAngle);
 }
 
 uint32_t localMinute() { return (FeedLog::now() + gmtOffset_sec) / 60; }
@@ -552,6 +595,7 @@ void waitMs(unsigned long ms) {
 }
 
 void background() {
+  moveDoor();
   Sensors::loop();
   FeedLog::loop();
   if (waterFull()) digitalWrite(relayWater, HIGH); // also during long pauses

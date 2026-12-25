@@ -2,21 +2,73 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Button, Card, Field, Loading, Notice, Screen, Txt, useAction } from '@/components/ui';
+import { ServoButtons } from '@/components/ServoButtons';
+import { Button, Card, Field, Loading, Notice, Row, Screen, Stepper, Txt, useAction } from '@/components/ui';
 import { useDevice, useDevices } from '@/lib/devices';
 import { cm } from '@/lib/format';
 import { useTheme } from '@/lib/theme';
 import type { CalPoint, Device } from '@/lib/types';
 
+type What = 'jar' | 'water' | 'gate' | 'door';
+const TITLES: Record<What, string> = { jar: 'Calibrate food jar', water: 'Water calibration', gate: 'Food gate angles', door: 'Cage door angles' };
+
 export default function Calibrate() {
-  const { id, what } = useLocalSearchParams<{ id: string; what: 'jar' | 'water' }>();
+  const { id, what } = useLocalSearchParams<{ id: string; what?: What }>();
   const d = useDevice(id);
   if (!d) return <Loading />;
   return (
     <>
-      <Stack.Screen options={{ title: what === 'water' ? 'Water calibration' : 'Calibrate food jar' }} />
-      {what === 'water' ? <Water device={d} /> : <Food device={d} />}
+      <Stack.Screen options={{ title: what ? TITLES[what] : 'Calibration' }} />
+      {!what ? <Menu device={d} /> : what === 'jar' ? <Food device={d} /> : what === 'water' ? <Water device={d} /> : <Angles device={d} what={what} />}
     </>
+  );
+}
+
+function Menu({ device: d }: { device: Device }) {
+  const router = useRouter();
+  const open = (what: What) => router.push(`/device/${d.id}/calibrate?what=${what}`);
+  const { jar, feed, door } = d.config;
+  const angles = (a: { closedDeg: number; openDeg: number }) => `${a.closedDeg}° to ${a.openDeg}°`;
+  return (
+    <Screen>
+      <Card style={{ gap: 0 }}>
+        <Row icon="cube-outline" label="Food jar" value={jar.points.length ? `${jar.points.length} rows` : 'Not set'} onPress={() => open('jar')} />
+        <Row icon="water-outline" label="Water level" value="5 levels" onPress={() => open('water')} />
+        <Row icon="restaurant-outline" label="Food gate" value={angles(feed)} onPress={() => open('gate')} />
+        <Row icon="lock-open-outline" label="Cage door" value={angles(door)} onPress={() => open('door')} last />
+      </Card>
+      <Txt size="small" soft>Food jar and water turn sensor readings into grams and percent. The angles set how far each servo turns.</Txt>
+    </Screen>
+  );
+}
+
+/** Stays open after saving, so the new angles can be tried straight away. */
+function Angles({ device: d, what }: { device: Device; what: 'gate' | 'door' }) {
+  const { saveConfig } = useDevices();
+  const { busy, error, run, setError } = useAction();
+  const saved = what === 'gate' ? d.config.feed : d.config.door;
+  const [closedDeg, setClosed] = useState(saved.closedDeg);
+  const [openDeg, setOpen] = useState(saved.openDeg);
+  const changed = closedDeg !== saved.closedDeg || openDeg !== saved.openDeg;
+  const waiting = d.online && d.appliedRev < d.configRev;
+  const save = () => {
+    if (closedDeg === openDeg) return setError('The open and closed angles must differ.');
+    void run('save', () => saveConfig(d.id, what === 'gate' ? { feed: { ...d.config.feed, closedDeg, openDeg } } : { door: { closedDeg, openDeg } }));
+  };
+  return (
+    <Screen footer={<View style={{ gap: 10 }}>{error && <Notice tone="critical">{error}</Notice>}<Button label="Save angles" busy={!!busy} disabled={!changed} onPress={save} /></View>}>
+      <Card style={{ gap: 6 }}>
+        <Stepper label="Closed angle" unit="°" min={0} max={180} step={5} value={closedDeg} onChange={setClosed} />
+        <Stepper label="Open angle" unit="°" min={0} max={180} step={5} value={openDeg} onChange={setOpen} />
+        <Txt size="small" soft>Change a little at a time. If the servo hums or pushes against something, go back 5°.</Txt>
+      </Card>
+      <Card>
+        <Txt size="heading">Try it</Txt>
+        <Txt size="small" soft>{!d.online ? 'The feeder is offline.' : changed ? 'Save the angles first.' : waiting ? 'Sending the angles to the feeder.'
+          : what === 'gate' ? 'Food falls out while the gate is open. It closes by itself after 10 seconds.' : 'Keep your pet away from the door while you try it.'}</Txt>
+        <ServoButtons device={d} what={what} disabled={changed || waiting} />
+      </Card>
+    </Screen>
   );
 }
 

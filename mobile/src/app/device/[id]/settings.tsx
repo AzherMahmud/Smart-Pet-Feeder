@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { SetupSteps } from '@/components/SetupSteps';
-import { Button, Card, confirm, Field, Loading, Notice, Screen, Stepper, Txt, useAction } from '@/components/ui';
+import { Button, Card, confirm, Field, Loading, Notice, Row, Screen, Stepper, Txt, useAction } from '@/components/ui';
 import { useDevice, useDevices } from '@/lib/devices';
 import type { Device } from '@/lib/types';
 
@@ -26,13 +26,11 @@ function Editor({ device: d }: { device: Device }) {
   const save = async () => {
     if (!name.trim()) return setError('Enter a name');
     if (c.jar.emptyPct >= c.jar.lowPct) return setError('"Empty at" must be lower than "Low at".');
-    if (c.feed.closedDeg === c.feed.openDeg) return setError('The open and closed gate angles must differ.');
     const ok = await run('save', async () => {
       if (name.trim() !== d.name) await store.rename(d.id, name.trim());
       // Schedules and calibration have their own screens, so they are left out here.
       await store.saveConfig(d.id, {
         targetTempC: c.targetTempC, tzOffsetMin: c.tzOffsetMin,
-        feed: { ...d.config.feed, closedDeg: c.feed.closedDeg, openDeg: c.feed.openDeg },
         jar: { ...c.jar, points: d.config.jar.points },
         water: { ...c.water, points: d.config.water.points },
       });
@@ -58,11 +56,7 @@ function Editor({ device: d }: { device: Device }) {
         <Txt size="heading">Water warnings</Txt>
         <Stepper label="Low at" unit="%" min={5} max={95} step={5} value={c.water.lowPct} onChange={(lowPct) => water({ lowPct })} />
       </Card>
-      <Card style={{ gap: 6 }}>
-        <Txt size="heading">Food gate</Txt>
-        <Stepper label="Closed angle" unit="°" min={0} max={180} step={5} value={c.feed.closedDeg} onChange={(closedDeg) => setC({ ...c, feed: { ...c.feed, closedDeg } })} />
-        <Stepper label="Open angle" unit="°" min={0} max={180} step={5} value={c.feed.openDeg} onChange={(openDeg) => setC({ ...c, feed: { ...c.feed, openDeg } })} />
-      </Card>
+      <Card><Row icon="options-outline" label="Calibration" onPress={() => router.push(`/device/${d.id}/calibrate`)} last /></Card>
       <Card>
         <Txt size="heading">Secret key</Txt>
         <Txt size="small" soft>{d.hasKey ? 'Create a new key if the old one was lost or shared, or if you replaced the ESP32. The old key stops working at once.' : 'This feeder has no key and cannot connect. Create one to use it again.'}</Txt>

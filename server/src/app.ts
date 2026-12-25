@@ -4,7 +4,7 @@ import websocket from '@fastify/websocket';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Db } from './db.ts';
-import { configSchema, defaultConfig } from './deviceConfig.ts';
+import { configSchema, defaultConfig, defaultDoor } from './deviceConfig.ts';
 import { Hub, type HubOptions } from './hub.ts';
 import { COMMANDS } from './protocol.ts';
 import { served, servedPerDay } from './served.ts';
@@ -57,11 +57,14 @@ export async function buildApp(db: Db, opts: AppOptions = {}) {
   };
   /** The only way a route gets a device, so nobody can reach a device they do not own. */
   const requireDevice = async (req: FastifyRequest) => {
-    const user = await requireUser(req);
-    const { rows } = await db.query('SELECT * FROM devices WHERE id = $1 AND user_id = $2',
-      [(req.params as { id: string }).id, user.id]);
-    if (!rows[0]) throw new HttpError(404, 'Device not found');
-    return rows[0];
+    // One query for both checks, because the database can be far away.
+    const { rows } = await db.query(
+      `SELECT d.* FROM sessions s JOIN devices d ON d.user_id = s.user_id
+       WHERE s.token_hash = $1 AND s.expires_at > now() AND d.id = $2`,
+      [sha256(bearer(req)), (req.params as { id: string }).id]);
+    if (rows[0]) return rows[0];
+    await requireUser(req);
+    throw new HttpError(404, 'Device not found');
   };
   const startSession = async (user: { id: string; email: string }) => {
     const token = newToken();
@@ -70,7 +73,7 @@ export async function buildApp(db: Db, opts: AppOptions = {}) {
   };
   const view = async (d: any) => ({
     id: d.id, name: d.name, hasKey: !!d.key_hash, paired: !!d.hardware_id, hardwareId: d.hardware_id, firmware: d.firmware,
-    config: { dailyLimitG: 0, ...d.config }, configRev: d.config_rev, appliedRev: d.applied_rev, createdAt: d.created_at,
+    config: { dailyLimitG: 0, door: defaultDoor, ...d.config }, configRev: d.config_rev, appliedRev: d.applied_rev, createdAt: d.created_at,
     online: hub.isOnline(d.id), lastSeen: hub.isOnline(d.id) ? new Date() : d.last_seen,
     live: hub.live(d.id) ?? d.last_telemetry, served: await served(db, d.id, d.config.tzOffsetMin),
   });

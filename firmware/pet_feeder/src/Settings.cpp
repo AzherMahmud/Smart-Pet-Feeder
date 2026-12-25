@@ -11,6 +11,7 @@ NetworkSettings network;
 Served served;
 static Preferences store;
 static uint32_t fired[3];
+static Door savedDoor = Door::Unknown;
 
 static void readContainer(JsonObjectConst o, ContainerConfig& c) {
   c.lowPct = o["lowPct"] | c.lowPct;
@@ -38,6 +39,8 @@ static bool parse(const String& json, FeederConfig& c) {
   c.cycles = constrain(d["feed"]["cycles"] | c.cycles, 1, 30);
   c.closedDeg = constrain(d["feed"]["closedDeg"] | c.closedDeg, 0, 180);
   c.openDeg = constrain(d["feed"]["openDeg"] | c.openDeg, 0, 180);
+  c.doorClosedDeg = constrain(d["door"]["closedDeg"] | c.doorClosedDeg, 0, 180);
+  c.doorOpenDeg = constrain(d["door"]["openDeg"] | c.doorOpenDeg, 0, 180);
   readContainer(d["jar"], c.jar);
   JsonObjectConst w = d["water"];
   for (int i = 0; i < 5; i++) c.waterPoints[i] = w["points"][i] | c.waterPoints[i];
@@ -72,6 +75,7 @@ void load() {
     config = saved;
     revision = store.getInt("rev", 0);
   }
+  savedDoor = (Door)min<uint8_t>(store.getUChar("door", 0), 2);
   store.getBytes("fired", fired, sizeof(fired));
   store.getBytes("served", &served, sizeof(served));
 }
@@ -103,6 +107,13 @@ void saveName(const String& name) {
   if (name == network.name) return;
   network.name = name;
   store.putString("name", name);
+}
+
+Door door() { return savedDoor; }
+void saveDoor(Door d) {
+  if (d == savedDoor) return;
+  savedDoor = d;
+  store.putUChar("door", (uint8_t)d);
 }
 
 void saveServed() { store.putBytes("served", &served, sizeof(served)); }

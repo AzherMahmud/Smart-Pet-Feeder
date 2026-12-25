@@ -19,6 +19,7 @@ struct FeederConfig {
   int targetTempC = 25;
   int tzOffsetMin = 360;
   int cycles = 3, closedDeg = 40, openDeg = 70;
+  int doorClosedDeg = 0, doorOpenDeg = 90;
   ContainerConfig jar;
   int waterPoints[5] = {400, 1400, 1950, 2020, 2175};
 };
@@ -43,6 +44,11 @@ namespace Settings {
   // The minute each slot last fed, so a restart cannot feed twice.
   uint32_t lastFired(int slot);
   void setLastFired(int slot, uint32_t minute);
+
+  // The cage door stays as it was after a power cut.
+  enum class Door : uint8_t { Unknown, Closed, Open };
+  Door door();
+  void saveDoor(Door d);
 
   // Food served on one day, so a restart does not reset the daily limit.
   struct Served { uint32_t day = 0; float grams = 0; };

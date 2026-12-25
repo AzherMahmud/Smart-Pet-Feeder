@@ -2,11 +2,11 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type ErrorBoundaryProps 
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { useColorScheme, View } from 'react-native';
+import { View } from 'react-native';
 import { Button, Txt } from '@/components/ui';
 import { DevicesProvider } from '@/lib/devices';
 import { SessionProvider, useSession } from '@/lib/session';
-import { useTheme } from '@/lib/theme';
+import { AppearanceProvider, useAppearance, useTheme } from '@/lib/theme';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -25,18 +25,18 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 }
 
 export default function RootLayout() {
-  return <SessionProvider><Navigation /></SessionProvider>;
+  return <AppearanceProvider><SessionProvider><Navigation /></SessionProvider></AppearanceProvider>;
 }
 
 function Navigation() {
   const { loading, session } = useSession();
-  const t = useTheme();
-  const base = useColorScheme() === 'dark' ? DarkTheme : DefaultTheme;
+  const { colors: t, dark } = useAppearance();
+  const base = dark ? DarkTheme : DefaultTheme;
   useEffect(() => { if (!loading) SplashScreen.hide(); }, [loading]);
   if (loading) return null;
   return (
     <ThemeProvider value={{ ...base, colors: { ...base.colors, background: t.bg, card: t.bg, text: t.ink, primary: t.primary, border: t.line } }}>
-      <StatusBar style="auto" />
+      <StatusBar style={dark ? 'light' : 'dark'} />
       {/* The key gives every account a fresh store, so no data carries over after logging out. */}
       <DevicesProvider key={session?.token ?? 'none'}>
         <Stack screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: 'minimal' }}>

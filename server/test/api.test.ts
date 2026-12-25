@@ -199,6 +199,44 @@ test('commands wait for the device\'s own answer', async () => {
   assert.equal((await run('explode')).status, 400);
 });
 
+test('commands over the live connection reach only the owner\'s feeder', async () => {
+  const token = await signup();
+  const { device: d, key } = await addDevice(token);
+  const app = await phone(token), stranger = await phone(await signup());
+  const ask = (from: typeof app, rid: string, name = 'door_open') => from.send({ t: 'cmd', rid, id: d.id, name });
+  ask(app, '1');
+  assert.deepEqual(await app.next('cmdResult'), { t: 'cmdResult', rid: '1', ok: false, msg: 'The feeder is offline' });
+  const link = await device(key); await link.next('welcome');
+  ask(stranger, '2');
+  assert.equal((await stranger.next('cmdResult')).ok, false);
+  ask(app, '3', 'explode'); // ignored
+  ask(app, '4');
+  const cmd = await link.next('cmd'); // the first one to arrive, so nothing came from the stranger
+  assert.equal(cmd.name, 'door_open');
+  link.send({ t: 'cmdAck', id: cmd.id, ok: true, msg: 'OK' });
+  assert.deepEqual(await app.next('cmdResult'), { t: 'cmdResult', rid: '4', ok: true, msg: 'OK' });
+});
+
+test('the cage door is reported, optional for old firmware, and has its own angles', async () => {
+  const token = await signup();
+  const { device: d, key } = await addDevice(token);
+  const app = await phone(token), link = await device(key); await link.next('welcome');
+  link.send(tele());
+  assert.equal('door' in (await app.next('live')).live, false);
+  for (const door of [null, 'open', 'closed']) {
+    link.send(tele({ door }));
+    assert.equal((await app.next('live')).live.door, door);
+  }
+  const put = (door: object) => api('PUT', `/devices/${d.id}/config`, token, { door });
+  assert.equal((await put({ closedDeg: 50, openDeg: 50 })).status, 400);
+  assert.equal((await put({ closedDeg: 10, openDeg: 200 })).status, 400);
+  assert.equal((await put({ closedDeg: 10, openDeg: 120 })).status, 200);
+  assert.deepEqual((await link.next('cfg')).cfg.door, { closedDeg: 10, openDeg: 120 });
+  await pg.query("UPDATE devices SET config = config - 'door' WHERE id = $1", [d.id]); // saved before the door existed
+  assert.deepEqual((await api('GET', `/devices/${d.id}`, token)).body.config.door, { closedDeg: 0, openDeg: 90 });
+  assert.equal((await api('PUT', `/devices/${d.id}/config`, token, { targetTempC: 20 })).status, 200);
+});
+
 test('feeds are stored once, and a failed one raises an alert', async () => {
   const token = await signup();
   const { device: d, key } = await addDevice(token);

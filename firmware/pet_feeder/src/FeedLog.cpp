@@ -68,7 +68,7 @@ void loop() {
   if (!waiting) return;
   const unsigned long passed = millis() - stoppedAt;
   if (passed < 1000) Sensors::restartJar(); // wait for the food to lie still
-  else if (passed >= 4500 && Sensors::jarSettled()) finish(jarGrams());
+  else if (passed >= 3600 && Sensors::jarSettled()) finish(jarGrams());
   else if (passed > 20000) finish(NAN);
 }
 

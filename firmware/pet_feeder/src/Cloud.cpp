@@ -150,6 +150,7 @@ static void sendTelemetry() {
   d["trayFood"] = feederData.foodTray == "Available";
   d["tank"] = feederData.waterTank == "Available";
   d["gate"] = gateState();
+  d["door"] = doorState();
   d["refill"] = feederData.pump ? "on" : "off";
   d["cooling"] = feederData.cooling;
   d["clock"] = FeedLog::now() != 0;

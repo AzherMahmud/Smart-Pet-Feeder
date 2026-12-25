@@ -21,6 +21,9 @@ const container = z.strictObject({
   if (c.emptyPct >= c.lowPct) fail('The empty level must be below the low level');
 });
 
+const angle = z.int().min(0).max(180);
+export const defaultDoor = { closedDeg: 0, openDeg: 90 }; // not measured: the owner sets these in the app
+
 export const configSchema = z.strictObject({
   schedules: z.array(z.strictObject({
     enabled: z.boolean(),
@@ -33,9 +36,11 @@ export const configSchema = z.strictObject({
   tzOffsetMin: z.int().min(-720).max(840),
   feed: z.strictObject({
     cycles: z.int().min(1).max(30),
-    closedDeg: z.int().min(0).max(180),
-    openDeg: z.int().min(0).max(180),
+    closedDeg: angle,
+    openDeg: angle,
   }).refine((f) => f.closedDeg !== f.openDeg, 'Open and closed angles must differ'),
+  door: z.strictObject({ closedDeg: angle, openDeg: angle })
+    .refine((d) => d.closedDeg !== d.openDeg, 'Open and closed angles must differ').default(defaultDoor),
   jar: container,
   // Not strict: feeders added earlier still have refill settings here, which are dropped.
   water: z.object({
@@ -72,6 +77,7 @@ export const defaultConfig: DeviceConfig = {
   targetTempC: 25,
   tzOffsetMin: 360,
   feed: { cycles: 3, closedDeg: 40, openDeg: 70 },
+  door: defaultDoor,
   jar: { points: jarPoints, lowPct: 20, emptyPct: 5 },
   water: {
     points: [400, 1400, 1950, 2020, 2175],

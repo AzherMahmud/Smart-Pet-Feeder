@@ -2,9 +2,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { Pressable, View } from 'react-native';
 import { Button, Card, Loading, Notice, Pill, Screen, Txt } from '@/components/ui';
-import { Vessel } from '@/components/Vessel';
+import { Tray, Vessel } from '@/components/Vessel';
 import { useDevices } from '@/lib/devices';
-import { ago, connection, foodState, grams, nextFeed, servedToday, waterState } from '@/lib/format';
+import { ago, connection, foodState, grams, nextFeed, servedToday, trayState, waterState } from '@/lib/format';
 import { useTheme } from '@/lib/theme';
 import type { Device } from '@/lib/types';
 
@@ -37,7 +37,7 @@ function DeviceCard({ device: d, onPress }: { device: Device; onPress: () => voi
   const next = nextFeed(d);
   const levels = [
     { kind: 'jar' as const, name: 'Stock', value: null, pct: jar?.pct ?? null, low: d.config.jar.lowPct, state: foodState(jar, d.config.jar), detail: jar?.g == null ? null : grams(jar.g) },
-    { kind: 'served' as const, name: 'Dispensed today', value: grams(servedToday(d)), pct: null, low: 0, state: null, detail: null },
+    { kind: 'served' as const, name: 'Dispensed today', value: grams(servedToday(d)), pct: null, low: 0, state: trayState(d), detail: null },
     { kind: 'water' as const, name: 'Water', value: null, pct: water?.pct ?? null, low: d.config.water.lowPct, state: waterState(d), detail: null },
   ];
   return (
@@ -51,11 +51,11 @@ function DeviceCard({ device: d, onPress }: { device: Device; onPress: () => voi
           {levels.map((l) => (
             <View key={l.kind} style={{ flex: 1, alignItems: 'center', gap: 2 }}>
               {l.kind === 'served'
-                ? <View style={{ height: 72, justifyContent: 'center' }}><Ionicons name="restaurant" size={42} color={t.tray} /></View>
+                ? <Tray food={d.live?.trayFood ?? null} size={72} />
                 : <Vessel kind={l.kind} pct={l.pct} lowPct={l.low} size={72} />}
               <Txt bold style={{ fontSize: 20, lineHeight: 26 }}>{l.value ?? (l.pct === null ? '–' : `${l.pct}%`)}</Txt>
               <Txt size="small" soft style={{ textAlign: 'center' }}>{l.name}{l.detail ? ` ${l.detail}` : ''}</Txt>
-              {l.state && l.state.tone !== 'good' && <Txt size="small" bold color={t[l.state.tone]} style={{ textAlign: 'center' }}>{l.state.label}</Txt>}
+              {d.live && (l.kind === 'served' || l.state.tone !== 'good') && <Txt size="small" bold color={t[l.state.tone]} style={{ textAlign: 'center' }}>{l.state.label}</Txt>}
             </View>
           ))}
         </View>

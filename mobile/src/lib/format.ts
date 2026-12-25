@@ -25,6 +25,11 @@ export function foodState(l: FoodLevel | undefined, c: ContainerConfig): { label
   return { label: 'Available', tone: 'good' };
 }
 
+/** Food or no food in the tray. An empty tray is normal after a meal, so it is not a warning. */
+export const trayState = (d: Device): { label: string; tone: Tone } =>
+  !d.live ? { label: 'No reading yet', tone: 'neutral' }
+    : d.live.trayFood ? { label: 'Food available', tone: 'good' } : { label: 'Tray empty', tone: 'neutral' };
+
 export function waterState(d: Device): { label: string; tone: Tone } {
   const w = d.live?.water;
   if (!w) return { label: 'No reading yet', tone: 'neutral' };

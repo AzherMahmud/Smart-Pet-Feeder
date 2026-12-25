@@ -48,15 +48,16 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
   return <View style={[s.card, { backgroundColor: useTheme().card }, style]}>{children}</View>;
 }
 
-export function Button({ label, onPress, icon, kind = 'primary', busy, disabled, style }: {
-  label: string; onPress: () => void; icon?: IconName; kind?: 'primary' | 'secondary' | 'danger';
+export function Button({ label, hint, onPress, icon, kind = 'primary', busy, disabled, style }: {
+  label: string; hint?: string; // hint: a fuller name for screen readers
+  onPress: () => void; icon?: IconName; kind?: 'primary' | 'secondary' | 'danger';
   busy?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle>;
 }) {
   const t = useTheme();
   const [bg, fg] = kind === 'primary' ? [t.primary, t.onPrimary] : kind === 'danger' ? [t.criticalBg, t.critical] : [t.sunken, t.ink];
   return (
     <Pressable
-      accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }} disabled={disabled || busy} onPress={onPress}
+      accessibilityRole="button" accessibilityLabel={hint ?? label} accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }} disabled={disabled || busy} onPress={onPress}
       style={({ pressed }) => [s.button, { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 }, style]}>
       {busy ? <ActivityIndicator color={fg} /> : icon && <Ionicons name={icon} size={20} color={fg} />}
       <Text style={[SIZES.body, { color: fg, fontWeight: '600', flexShrink: 1, textAlign: 'center' }]}>{label}</Text>

@@ -9,6 +9,8 @@ export const telemetrySchema = z.object({
   water: z.object({ raw: z.number(), pct: num, st: z.enum(['ok', 'fault']) }),
   temp: num,
   gate: z.enum(['closed', 'open', 'feeding']),
+  // The cage door, on its own servo. null: never used yet. Missing: firmware older than 3.4.
+  door: z.enum(['open', 'closed']).nullable().optional(),
   // The feeder's original on/off sensors: food in the jar, food in the tray, water in the tank.
   jarFood: z.boolean(),
   trayFood: z.boolean(),
@@ -48,4 +50,9 @@ export const deviceMessage = z.discriminatedUnion('t', [
 ]);
 export type FeedMessage = Extract<z.infer<typeof deviceMessage>, { t: 'feed' }>;
 
-export const COMMANDS = ['feed', 'gate_open', 'gate_close', 'beep'] as const;
+export const COMMANDS = ['feed', 'gate_open', 'gate_close', 'door_open', 'door_close', 'beep'] as const;
+
+/** A command from the app, sent over its live connection. */
+export const appCommand = z.object({
+  t: z.literal('cmd'), rid: z.string().min(1).max(40), id: z.string().max(40), name: z.enum(COMMANDS),
+});

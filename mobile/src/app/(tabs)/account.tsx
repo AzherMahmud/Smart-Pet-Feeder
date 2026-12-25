@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { Button, Card, confirm, Field, Notice, Row, Screen, Txt, useAction } from '@/components/ui';
+import { Button, Card, confirm, Field, Notice, Row, Screen, Segments, Txt, useAction } from '@/components/ui';
 import { useDevices } from '@/lib/devices';
 import { useSession } from '@/lib/session';
+import { THEMES, useAppearance, type ThemeName } from '@/lib/theme';
 
 export default function Account() {
   const { session, api, logout } = useSession();
   const { connected } = useDevices();
+  const { name: theme, setTheme } = useAppearance();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [saved, setSaved] = useState(false);
@@ -15,6 +17,11 @@ export default function Account() {
       <Card style={{ gap: 0 }}>
         <Row icon="mail-outline" label="Email" value={session?.email} />
         <Row icon="pulse-outline" label="Live updates" value={connected ? 'Connected' : 'Reconnecting'} last />
+      </Card>
+      <Card>
+        <Txt size="heading">Theme</Txt>
+        <Segments<ThemeName> options={[...THEMES]} value={theme} onChange={setTheme} />
+        {theme === 'auto' && <Txt size="small" soft>Follows your phone's light or dark setting.</Txt>}
       </Card>
       <Card>
         <Txt size="heading">Change password</Txt>

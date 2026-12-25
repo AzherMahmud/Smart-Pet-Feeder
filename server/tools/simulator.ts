@@ -10,6 +10,7 @@ if (!key) { console.error('Usage: npm run simulate -- <device key> [server addre
 
 const hw = `SIM-${key.slice(3, 11)}`;
 let cfg: any = null, rev = 0, jar = 500, water = 70, gate = 'closed', refill = 'off', status = 'Ready';
+let door: 'open' | 'closed' | null = null;
 let lastMinute = -1, stopped = false;
 const started = Date.now();
 
@@ -49,6 +50,11 @@ function connect() {
 
   const timer = setInterval(() => {
     if (!cfg) return;
+    step();
+    report();
+  }, 2000);
+
+  const step = () => {
     water = refill === 'on' ? water + 4 : Math.max(0, water - 0.1);
     if (water < 20) refill = 'on';
     if (water >= 80) refill = 'off';
@@ -58,13 +64,16 @@ function connect() {
       lastMinute = minute;
       cfg.schedules.forEach((s: any, i: number) => { if (s.enabled && s.hour * 60 + s.minute === minute) feed('ABC'[i]); });
     }
+  };
+
+  const report = () => {
     const temp = Math.round((27 + Math.sin(Date.now() / 60_000) * 2) * 10) / 10;
     send({ t: 'tele', jar: level(jar, 750, cfg.jar),
-      water: { raw: Math.round(400 + water * 17), pct: Math.round(water), st: 'ok' }, temp, gate, refill,
+      water: { raw: Math.round(400 + water * 17), pct: Math.round(water), st: 'ok' }, temp, gate, door, refill,
       jarFood: jar > 70, trayFood: Date.now() - fedAt < 60_000, tank: refill === 'off',
       cooling: temp > cfg.targetTempC, clock: true, status, rssi: -58, ip: '192.168.1.50', ssid: 'Simulated',
       up: Math.floor((Date.now() - started) / 1000) });
-  }, 2000);
+  };
 
   ws.on('open', () => send({ t: 'hello', key, hw, fw: 'sim', rev }));
   ws.on('message', (d) => {
@@ -82,7 +91,10 @@ function connect() {
         setTimeout(closeGate, 10_000);
       }
       if (m.name === 'gate_close') closeGate();
+      if (m.name === 'door_open') door = 'open';
+      if (m.name === 'door_close') door = 'closed';
       send({ t: 'cmdAck', id: m.id, ok, msg: ok ? 'OK' : 'Already feeding' });
+      if (cfg) report(); // at once, like the real feeder
     }
   });
   ws.on('error', (e) => console.error(e.message));

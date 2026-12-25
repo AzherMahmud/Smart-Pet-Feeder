@@ -12,6 +12,7 @@ struct FeederData {
 extern FeederData feederData;
 
 // Implemented in main.cpp, called by Cloud.
-const char* gateState();                    // "closed", "open" or "feeding"
+const char* gateState();
+const char* doorState(); // nullptr until the door is used for the first time                    // "closed", "open" or "feeding"
 const char* onCommand(const String& name);  // nullptr if accepted, otherwise the reason it was not
 void onSettings();                          // new settings from the app are in Settings::config

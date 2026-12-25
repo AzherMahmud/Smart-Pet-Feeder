@@ -23,7 +23,7 @@ Android app (MIT App Inventor) <--MQTT--> broker.emqx.io:1883 <--MQTT--> ESP32
 - Status text, for example `Feeding Food`, `Jar Empty`, `Tray Has Food`.
 - 16x2 LCD showing the clock, interval, set temperature and slots. Buzzer feedback.
 
-There is **no door** and no open/close command in either the app or the firmware. The
+The original had **no door** and no open/close command in either the app or the firmware. The
 only moving part is the servo that releases food.
 
 ## 3. Original hardware
@@ -110,7 +110,10 @@ Expo app  <--HTTPS + WebSocket-->  Node server  <--WebSocket-->  many ESP32s
   relay rules, feeding steps and LCD screens stay as they were. Do not restructure it. Decided by the owner:
   keypad removed, MQTT replaced by the Render server, ultrasonic over the jar, button opens setup,
   and a new feeder opens its own setup Wi-Fi by itself (the old fixed Wi-Fi `pet` is gone).
-- "Door open/close" means the servo food gate (40/70 degrees). **Assumed.**
+- The cage door is a second servo on GPIO 5 (D5), confirmed by the owner. It is separate from the food gate
+  on GPIO 15 and never closes by itself. Its default angles (0/90) are not measured.
+- App commands go over the app's open WebSocket and use no database query. Never resend one
+  automatically: it could feed twice.
 - The sensor on GPIO 34 still starts the water pump. The new one on GPIO 32 shows the level and stops
   the pump at 80%; it may run again below 70%.
 - New pins: jar ultrasonic 25 (trig) / 26 (echo), water 32, setup

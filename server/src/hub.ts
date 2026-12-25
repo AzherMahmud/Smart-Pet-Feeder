@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { alertConditions, type AlertDef } from './alerts.ts';
 import type { Db } from './db.ts';
-import { deviceMessage, helloSchema, type FeedMessage, type Telemetry } from './protocol.ts';
+import { appCommand, deviceMessage, helloSchema, type FeedMessage, type Telemetry } from './protocol.ts';
 import { served } from './served.ts';
 import { parseDeviceId, sameHash, sha256 } from './secrets.ts';
 
 const HELLO_TIMEOUT = 10_000;
 const COMMAND_TIMEOUT = 6_000;
+const MAX_PENDING = 5; // commands waiting for one feeder
 /** Readings in a row needed to raise or clear an alert, so one noisy reading does neither. */
 const ALERT_STREAK = 3;
 
@@ -67,6 +68,19 @@ export class Hub {
     const link = { userId, tokenHash, ws };
     this.apps.add(link);
     ws.on('close', () => this.apps.delete(link));
+    ws.on('message', (data) => { void this.onAppMessage(link, String(data)); });
+  }
+
+  /** The connection is already logged in and the owner is in memory, so commands skip the database. */
+  private async onAppMessage(app: AppLink, text: string) {
+    let json: unknown;
+    try { json = JSON.parse(text); } catch { return; }
+    const m = appCommand.safeParse(json);
+    if (!m.success) return;
+    const { rid, id, name } = m.data;
+    const result = this.devices.get(id)?.userId === app.userId
+      ? await this.command(id, name) : { ok: false, msg: 'The feeder is offline' };
+    if (app.ws.readyState === 1) app.ws.send(JSON.stringify({ t: 'cmdResult', rid, ...result }));
   }
 
   dropSession(tokenHash: string) {
@@ -89,10 +103,12 @@ export class Hub {
 
     ws.on('error', () => ws.terminate());
     ws.on('message', (data) => {
+      let json: any;
+      try { json = JSON.parse(String(data)); } catch { return; }
+      // Someone is waiting for this answer, so it does not queue behind database work.
+      if (link && json?.t === 'cmdAck') return void this.onDeviceMessage(link, json);
       queue = queue.then(async () => {
         if (ws.readyState !== 1) return;
-        let json: any;
-        try { json = JSON.parse(String(data)); } catch { return; }
         if (link) return this.onDeviceMessage(link, json);
         clearTimeout(timer);
         link = await this.authenticate(ws, json);
@@ -279,6 +295,7 @@ export class Hub {
   command(id: string, name: string): Promise<CommandResult> {
     const link = this.devices.get(id);
     if (!link) return Promise.resolve({ ok: false, msg: 'The feeder is offline' });
+    if (link.pending.size >= MAX_PENDING) return Promise.resolve({ ok: false, msg: 'The feeder is busy. Try again in a few seconds' });
     const cmdId = randomUUID();
     return new Promise((resolve) => {
       const done = (r: CommandResult) => { clearTimeout(timer); link.pending.delete(cmdId); resolve(r); };

@@ -1,6 +1,6 @@
 # Current ESP32 features
 
-Firmware 3.3.0, in `firmware/pet_feeder`.
+Firmware 3.4.0, in `firmware/pet_feeder`.
 
 ## Feeding
 
@@ -13,6 +13,12 @@ Firmware 3.3.0, in `firmware/pet_feeder`.
 - **Tray check:** skips feed times and repeat feeding while there is food in the tray.
 - **Daily limit in grams:** stops feed times and repeat feeding for the rest of the day. "Feed now" still works. Set in the app.
 - **Stuck food alert:** if the jar loses less than 5 g in a feed, the buzzer sounds, the LCD shows "Food Stuck!" and the app shows an alert.
+
+## Cage door
+
+- **Open and close the cage door** from the app, with its own servo. It stays open until you close it, and works during a feed too.
+- **Remembers its position** after a power cut. It does not move at all until you use it the first time.
+- **Open and closed angles:** 90° and 0° by default. Set in the app under Calibration.
 
 ## Food measuring
 
@@ -51,6 +57,7 @@ Firmware 3.3.0, in `firmware/pet_feeder`.
 | Part | Pin |
 |---|---|
 | Buzzer | 4 |
+| Servo (cage door) | 5 |
 | Servo (food gate) | 15 |
 | Water pump relay | 16 |
 | Cooling relay | 17 |

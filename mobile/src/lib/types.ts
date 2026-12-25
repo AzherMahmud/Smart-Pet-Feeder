@@ -10,6 +10,7 @@ export interface DeviceConfig {
   targetTempC: number;
   tzOffsetMin: number;
   feed: { cycles: number; closedDeg: number; openDeg: number };
+  door: { closedDeg: number; openDeg: number };
   jar: ContainerConfig;
   water: {
     points: number[]; lowPct: number;
@@ -23,6 +24,7 @@ export interface Live {
   water: { raw: number; pct: number | null; st: 'ok' | 'fault' };
   temp: number | null;
   gate: 'closed' | 'open' | 'feeding';
+  door?: 'open' | 'closed' | null; // cage door. null: never used yet. Missing: firmware older than 3.4
   // The original on/off sensors: food in the jar, food in the tray, water in the tank.
   jarFood: boolean;
   trayFood: boolean;
@@ -69,4 +71,4 @@ export interface FeedEvent {
 }
 export interface Reading { at: string; jarG: number | null; waterPct: number | null; tempC: number | null }
 export interface ServedDay { day: string; g: number; feeds: number }
-export type Command = 'feed' | 'gate_open' | 'gate_close' | 'beep';
+export type Command = 'feed' | 'gate_open' | 'gate_close' | 'door_open' | 'door_close' | 'beep';
