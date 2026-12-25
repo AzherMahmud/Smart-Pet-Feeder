@@ -21,6 +21,13 @@ interface DevicesValue {
   revokeKey(id: string): Promise<void>;
 }
 
+/** Fills in what an older server does not send, so a missing value can never crash a screen. */
+const complete = (d: Device): Device => ({
+  ...d,
+  config: { ...d.config, dailyLimitG: d.config.dailyLimitG ?? 0 },
+  served: d.served ?? { day: '', todayG: 0, totalG: 0, lastG: null, lastAt: null },
+});
+
 const Context = createContext<DevicesValue | null>(null);
 export const useDevices = () => use(Context)!;
 export const useDevice = (id: string) => useDevices().devices?.find((d) => d.id === id);
@@ -41,7 +48,7 @@ export function DevicesProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const [d, a] = await Promise.all([api<Device[]>('GET', '/devices'), api<Alert[]>('GET', '/alerts')]);
-      setDevices(d);
+      setDevices(d.map(complete));
       setAlerts(a);
       setError(null);
     } catch (e) { setError(errorText(e)); }
@@ -61,7 +68,8 @@ export function DevicesProvider({ children }: { children: ReactNode }) {
       ws = socket;
       socket.onopen = () => socket.send(JSON.stringify({ token }));
       socket.onmessage = (e) => {
-        const m = JSON.parse(String(e.data));
+        let m;
+        try { m = JSON.parse(String(e.data)); } catch { return; }
         if (m.t === 'ready') {
           delay = 1000;
           setConnected(true);
@@ -72,7 +80,7 @@ export function DevicesProvider({ children }: { children: ReactNode }) {
           else patch(m.id, { online: false, lastSeen: m.lastSeen });
         } else if (m.t === 'applied') patch(m.id, { appliedRev: m.rev });
         else if (m.t === 'feed') {
-          patch(m.id, { served: m.served });
+          if (m.served) patch(m.id, { served: m.served });
           setFeedVersion((v) => v + 1);
         }
         else void refreshRef.current(); // alerts, and settings changed on another phone
@@ -100,7 +108,7 @@ export function DevicesProvider({ children }: { children: ReactNode }) {
     },
     async add(name) {
       const res = await api<{ device: Device; key: string }>('POST', '/devices', { name });
-      setDevices((list) => [...(list ?? []), res.device]);
+      setDevices((list) => [...(list ?? []), complete(res.device)]);
       return res;
     },
     async rename(id, name) { patch(id, { name: (await api<Device>('PATCH', `/devices/${id}`, { name })).name }); },
@@ -111,7 +119,7 @@ export function DevicesProvider({ children }: { children: ReactNode }) {
     },
     async saveConfig(id, changes) {
       const { config, configRev } = await api<Device>('PUT', `/devices/${id}/config`, changes);
-      patch(id, { config, configRev });
+      patch(id, { config: { ...config, dailyLimitG: config.dailyLimitG ?? 0 }, configRev });
     },
     async command(id, name) { await api('POST', `/devices/${id}/commands`, { name }); },
     async newKey(id) {

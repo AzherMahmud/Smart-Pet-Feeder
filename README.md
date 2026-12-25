@@ -76,6 +76,10 @@ If the upload stops at "Connecting...", hold the BOOT button on the ESP32 until 
 **Water pump:** it starts when the sensor on pin 34 reads empty and stops when the level sensor on
 pin 32 reaches 80%. If the level sensor is unplugged, that stop does not work, so watch the first run.
 
+**Fixed Wi-Fi (optional):** before uploading, fill in `WIFI_SSID` and `WIFI_PASSWORD` in
+`firmware/pet_feeder/src/wifi_config.h` (copy `wifi_config.example.h` if it is missing). With
+`FEEDER_KEY` filled in too, the feeder connects without the setup page. Git ignores this file.
+
 ## 5. Connect a feeder
 
 1. In the app, tap **Add feeder**, name it, and generate the key.

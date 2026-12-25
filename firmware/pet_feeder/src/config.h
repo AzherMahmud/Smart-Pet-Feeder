@@ -1,7 +1,14 @@
 #pragma once
 // Settings for the parts added to the original sketch. Its own pins are still in main.cpp.
 
-#define FIRMWARE_VERSION "3.2.0"
+// Fixed Wi-Fi and key are set in wifi_config.h.
+#if __has_include("wifi_config.h")
+#include "wifi_config.h"
+#else
+#include "wifi_config.example.h"
+#endif
+
+#define FIRMWARE_VERSION "3.3.0"
 
 // These pins were used by the keypad (13, 12, 14 and 27 are still free).
 // A 5V HC-SR04 needs a voltage divider on ECHO: the ESP32 accepts 3.3V at most.

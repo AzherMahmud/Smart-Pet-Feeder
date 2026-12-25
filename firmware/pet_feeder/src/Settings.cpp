@@ -1,4 +1,5 @@
 #include "Settings.h"
+#include "Cloud.h"
 #include "config.h"
 #include <ArduinoJson.h>
 #include <Preferences.h>
@@ -43,12 +44,29 @@ static bool parse(const String& json, FeederConfig& c) {
   return true;
 }
 
+/** Values from wifi_config.h replace the saved ones once after each change to that file, so the
+    setup page can still change them later. */
+static void applyFixed() {
+  const String fixed = String(WIFI_SSID) + "\n" + WIFI_PASSWORD + "\n" + FEEDER_KEY;
+  if (fixed.length() == 2 || store.getString("fixed", "") == fixed) return;
+  NetworkSettings n = network;
+  if (strlen(WIFI_SSID)) { n.ssid = WIFI_SSID; n.password = WIFI_PASSWORD; }
+  String key = FEEDER_KEY;
+  key.trim();
+  key.toUpperCase();
+  if (Cloud::validKey(key)) n.key = key;
+  else if (key.length()) Serial.println("FEEDER_KEY in wifi_config.h is not valid. Copy it again from the app.");
+  saveNetwork(n);
+  store.putString("fixed", fixed);
+}
+
 void load() {
   store.begin("feeder", false);
   network.ssid = store.getString("ssid", "");
   network.password = store.getString("pass", "");
   network.name = store.getString("name", "Pet Feeder");
   network.key = store.getString("key", "");
+  applyFixed();
   FeederConfig saved;
   if (parse(store.getString("cfg", ""), saved)) {
     config = saved;

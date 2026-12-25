@@ -1,6 +1,6 @@
 # Current ESP32 features
 
-Firmware 3.2.0, in `firmware/pet_feeder`.
+Firmware 3.3.0, in `firmware/pet_feeder`.
 
 ## Feeding
 
@@ -35,6 +35,7 @@ Firmware 3.2.0, in `firmware/pet_feeder`.
 
 - **Live link to the app** through the server, with a secret key for each feeder.
 - **Its own setup Wi-Fi (`PetFeeder-XXXX`):** opens by itself on a new feeder, or when the saved Wi-Fi is not found for 30 seconds at startup. Holding the button for 3 seconds also opens it.
+- **Fixed Wi-Fi (optional):** set the Wi-Fi name, password and secret key in `src/wifi_config.h` before uploading.
 - **Setup page at `192.168.4.1`:** choose your Wi-Fi from a list, then enter its password and the secret key. It checks the Wi-Fi, the app server and the key, then closes the setup Wi-Fi and starts the feeder.
 - **Keeps running if the internet drops** after it has started. Feeds are sent to the app later (the last 10).
 - **Remembers after a power cut:** feed times, all settings, Wi-Fi, and the food dispensed today.

@@ -1,13 +1,28 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { useColorScheme, View } from 'react-native';
+import { Button, Txt } from '@/components/ui';
 import { DevicesProvider } from '@/lib/devices';
 import { SessionProvider, useSession } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
 
 SplashScreen.preventAutoHideAsync();
+
+/** Shown instead of closing the app when a screen fails. */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  const t = useTheme();
+  useEffect(() => { SplashScreen.hide(); }, []);
+  return (
+    <View style={{ flex: 1, justifyContent: 'center', gap: 16, padding: 24, backgroundColor: t.bg }}>
+      <Txt size="title">Something went wrong</Txt>
+      <Txt soft>Your feeder keeps working. Try again, or close and reopen the app.</Txt>
+      <Txt size="small" soft selectable>{error.message}</Txt>
+      <Button label="Try again" onPress={() => void retry()} />
+    </View>
+  );
+}
 
 export default function RootLayout() {
   return <SessionProvider><Navigation /></SessionProvider>;
