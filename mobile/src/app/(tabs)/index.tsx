@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 import { Button, Card, Loading, Notice, Pill, Screen, Txt } from '@/components/ui';
 import { Vessel } from '@/components/Vessel';
 import { useDevices } from '@/lib/devices';
-import { ago, connection, foodState, grams, nextFeed, waterState } from '@/lib/format';
+import { ago, connection, foodState, grams, nextFeed, servedToday, waterState } from '@/lib/format';
 import { useTheme } from '@/lib/theme';
 import type { Device } from '@/lib/types';
 
@@ -33,12 +33,12 @@ export default function Feeders() {
 
 function DeviceCard({ device: d, onPress }: { device: Device; onPress: () => void }) {
   const t = useTheme();
-  const { jar, tray, water, temp } = d.live ?? {};
+  const { jar, water, temp } = d.live ?? {};
   const next = nextFeed(d);
   const levels = [
-    { kind: 'jar' as const, name: 'Jar', pct: jar?.pct ?? null, low: d.config.jar.lowPct, state: foodState(jar, d.config.jar), detail: jar?.g == null ? null : grams(jar.g) },
-    { kind: 'tray' as const, name: 'Tray', pct: tray?.pct ?? null, low: d.config.tray.lowPct, state: foodState(tray, d.config.tray), detail: tray?.g == null ? null : grams(tray.g) },
-    { kind: 'water' as const, name: 'Water', pct: water?.pct ?? null, low: d.config.water.lowPct, state: waterState(d), detail: null },
+    { kind: 'jar' as const, name: 'Stock', value: null, pct: jar?.pct ?? null, low: d.config.jar.lowPct, state: foodState(jar, d.config.jar), detail: jar?.g == null ? null : grams(jar.g) },
+    { kind: 'served' as const, name: 'Dispensed today', value: grams(servedToday(d)), pct: null, low: 0, state: null, detail: null },
+    { kind: 'water' as const, name: 'Water', value: null, pct: water?.pct ?? null, low: d.config.water.lowPct, state: waterState(d), detail: null },
   ];
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`Open ${d.name}`} onPress={onPress} style={({ pressed }) => pressed && { opacity: 0.8 }}>
@@ -50,10 +50,12 @@ function DeviceCard({ device: d, onPress }: { device: Device; onPress: () => voi
         <View style={{ flexDirection: 'row', opacity: d.online ? 1 : 0.55 }}>
           {levels.map((l) => (
             <View key={l.kind} style={{ flex: 1, alignItems: 'center', gap: 2 }}>
-              <Vessel kind={l.kind} pct={l.pct} lowPct={l.low} size={72} />
-              <Txt bold style={{ fontSize: 20, lineHeight: 26 }}>{l.pct === null ? '–' : `${l.pct}%`}</Txt>
+              {l.kind === 'served'
+                ? <View style={{ height: 72, justifyContent: 'center' }}><Ionicons name="restaurant" size={42} color={t.tray} /></View>
+                : <Vessel kind={l.kind} pct={l.pct} lowPct={l.low} size={72} />}
+              <Txt bold style={{ fontSize: 20, lineHeight: 26 }}>{l.value ?? (l.pct === null ? '–' : `${l.pct}%`)}</Txt>
               <Txt size="small" soft style={{ textAlign: 'center' }}>{l.name}{l.detail ? ` ${l.detail}` : ''}</Txt>
-              {l.state.tone !== 'good' && <Txt size="small" bold color={t[l.state.tone]} style={{ textAlign: 'center' }}>{l.state.label}</Txt>}
+              {l.state && l.state.tone !== 'good' && <Txt size="small" bold color={t[l.state.tone]} style={{ textAlign: 'center' }}>{l.state.label}</Txt>}
             </View>
           ))}
         </View>

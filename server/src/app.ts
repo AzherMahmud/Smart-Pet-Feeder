@@ -7,6 +7,7 @@ import type { Db } from './db.ts';
 import { configSchema, defaultConfig } from './deviceConfig.ts';
 import { Hub, type HubOptions } from './hub.ts';
 import { COMMANDS } from './protocol.ts';
+import { served, servedPerDay } from './served.ts';
 import { hashPassword, newDeviceId, newDeviceKey, newToken, sha256, verifyPassword } from './secrets.ts';
 
 const SESSION_DAYS = 60;
@@ -67,11 +68,11 @@ export async function buildApp(db: Db, opts: AppOptions = {}) {
     await db.query(`INSERT INTO sessions VALUES ($1, $2, now() + make_interval(days => $3))`, [sha256(token), user.id, SESSION_DAYS]);
     return { token, user: { id: user.id, email: user.email } };
   };
-  const view = (d: any) => ({
+  const view = async (d: any) => ({
     id: d.id, name: d.name, hasKey: !!d.key_hash, paired: !!d.hardware_id, hardwareId: d.hardware_id, firmware: d.firmware,
-    config: d.config, configRev: d.config_rev, appliedRev: d.applied_rev, createdAt: d.created_at,
+    config: { dailyLimitG: 0, ...d.config }, configRev: d.config_rev, appliedRev: d.applied_rev, createdAt: d.created_at,
     online: hub.isOnline(d.id), lastSeen: hub.isOnline(d.id) ? new Date() : d.last_seen,
-    live: hub.live(d.id) ?? d.last_telemetry,
+    live: hub.live(d.id) ?? d.last_telemetry, served: await served(db, d.id, d.config.tzOffsetMin),
   });
 
   // ---- Accounts ----
@@ -128,7 +129,7 @@ export async function buildApp(db: Db, opts: AppOptions = {}) {
   app.get('/devices', async (req) => {
     const user = await requireUser(req);
     const { rows } = await db.query('SELECT * FROM devices WHERE user_id = $1 ORDER BY created_at', [user.id]);
-    return rows.map(view);
+    return Promise.all(rows.map(view));
   });
 
   app.post('/devices', async (req, reply) => {
@@ -139,7 +140,7 @@ export async function buildApp(db: Db, opts: AppOptions = {}) {
     const { rows } = await db.query(
       'INSERT INTO devices (id, user_id, name, key_hash, config) VALUES ($1,$2,$3,$4,$5) RETURNING *',
       [id, user.id, name, sha256(key), JSON.stringify(defaultConfig)]);
-    return reply.code(201).send({ device: view(rows[0]), key });
+    return reply.code(201).send({ device: await view(rows[0]), key });
   });
 
   app.get('/devices/:id', async (req) => view(await requireDevice(req)));
@@ -177,7 +178,8 @@ export async function buildApp(db: Db, opts: AppOptions = {}) {
   /** Send only the sections that changed, e.g. { "schedules": [...] }. */
   app.put('/devices/:id/config', async (req) => {
     const d = await requireDevice(req);
-    const config = configSchema.parse({ ...d.config, ...(req.body as object) });
+    const { tray, ...saved } = d.config; // feeders added before the tray sensor was removed still have this
+    const config = configSchema.parse({ ...saved, ...(req.body as object) });
     // The revision check stops two phones from silently overwriting each other.
     const { rows } = await db.query(
       'UPDATE devices SET config = $2, config_rev = config_rev + 1 WHERE id = $1 AND config_rev = $3 RETURNING *',
@@ -205,9 +207,15 @@ export async function buildApp(db: Db, opts: AppOptions = {}) {
     const [span, bucket] = RANGES[range];
     const { rows } = await db.query(
       `SELECT date_bin($3::interval, at, timestamptz '2020-01-01') AS at,
-              avg(jar_g)::real AS "jarG", avg(tray_g)::real AS "trayG", avg(water_pct)::real AS "waterPct", avg(temp_c)::real AS "tempC"
+              avg(jar_g)::real AS "jarG", avg(water_pct)::real AS "waterPct", avg(temp_c)::real AS "tempC"
        FROM readings WHERE device_id = $1 AND at > now() - $2::interval GROUP BY 1 ORDER BY 1`, [d.id, span, bucket]);
     return rows;
+  });
+
+  app.get('/devices/:id/served', async (req) => {
+    const d = await requireDevice(req);
+    const { days } = z.object({ days: z.coerce.number().int().min(1).max(90).default(7) }).parse(req.query);
+    return servedPerDay(db, d.id, d.config.tzOffsetMin, days);
   });
 
   app.get('/devices/:id/feeds', async (req) => {

@@ -1,6 +1,6 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
-import { errorText } from './api';
+import { errorText, SERVER } from './api';
 import { useSession } from './session';
 import type { Alert, Command, Device, DeviceConfig } from './types';
 
@@ -27,7 +27,7 @@ export const useDevice = (id: string) => useDevices().devices?.find((d) => d.id 
 
 /** Holds every device and keeps it current through one WebSocket. */
 export function DevicesProvider({ children }: { children: ReactNode }) {
-  const { api, session, server } = useSession();
+  const { api, session } = useSession();
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +57,7 @@ export function DevicesProvider({ children }: { children: ReactNode }) {
 
     const open = () => {
       clearTimeout(retry);
-      const socket = new WebSocket(server.replace(/^http/, 'ws') + '/ws/app');
+      const socket = new WebSocket(SERVER.replace(/^http/, 'ws') + '/ws/app');
       ws = socket;
       socket.onopen = () => socket.send(JSON.stringify({ token }));
       socket.onmessage = (e) => {
@@ -71,7 +71,10 @@ export function DevicesProvider({ children }: { children: ReactNode }) {
           if (m.online) void refreshRef.current();
           else patch(m.id, { online: false, lastSeen: m.lastSeen });
         } else if (m.t === 'applied') patch(m.id, { appliedRev: m.rev });
-        else if (m.t === 'feed') setFeedVersion((v) => v + 1);
+        else if (m.t === 'feed') {
+          patch(m.id, { served: m.served });
+          setFeedVersion((v) => v + 1);
+        }
         else void refreshRef.current(); // alerts, and settings changed on another phone
       };
       socket.onclose = () => {
@@ -87,7 +90,7 @@ export function DevicesProvider({ children }: { children: ReactNode }) {
       if (s === 'active' && ws?.readyState !== WebSocket.OPEN && ws?.readyState !== WebSocket.CONNECTING) open();
     });
     return () => { ended = true; clearTimeout(retry); sub.remove(); ws?.close(); setConnected(false); };
-  }, [token, server, patch]);
+  }, [token, patch]);
 
   const value = useMemo<DevicesValue>(() => ({
     devices, alerts, error, connected, feedVersion, refresh,

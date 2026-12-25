@@ -35,8 +35,8 @@ CREATE TABLE IF NOT EXISTS readings (
   at timestamptz NOT NULL DEFAULT now(),
   jar_g real,
   jar_pct real,
-  tray_g real,
-  tray_pct real,
+  tray_g real,   -- unused since the tray sensor was removed
+  tray_pct real, -- unused
   water_pct real,
   temp_c real
 );
@@ -67,3 +67,5 @@ CREATE TABLE IF NOT EXISTS alerts (
 );
 CREATE INDEX IF NOT EXISTS alerts_device ON alerts(device_id, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS alerts_open ON alerts(device_id, kind) WHERE resolved_at IS NULL;
+-- These alerts no longer exist, so an open one could never close by itself.
+UPDATE alerts SET resolved_at = now() WHERE kind IN ('tray_empty', 'tray_sensor', 'refill_fault') AND resolved_at IS NULL;

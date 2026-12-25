@@ -1,11 +1,12 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { View } from 'react-native';
-import { Button, Card, confirm, Loading, Notice, Pill, Row, Screen, Txt, useAction } from '@/components/ui';
+import { Button, Card, Loading, Notice, Pill, Row, Screen, Txt, useAction } from '@/components/ui';
 import { Vessel } from '@/components/Vessel';
 import { useDevice, useDevices } from '@/lib/devices';
-import { ago, cm, connection, foodState, grams, slotTime, waterState } from '@/lib/format';
+import { ago, cm, connection, foodState, grams, servedToday, slotTime, waterState } from '@/lib/format';
 import { useTheme } from '@/lib/theme';
-import type { ContainerConfig, FoodLevel } from '@/lib/types';
+import type { Device } from '@/lib/types';
 
 export default function DeviceDashboard() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -17,13 +18,6 @@ export default function DeviceDashboard() {
 
   const { live, config } = d;
   const feeding = live?.gate === 'feeding';
-  const feedNow = () => {
-    const go = () => void run('feed', () => command(id, 'feed'));
-    const tray = live?.tray;
-    if (tray?.pct != null && tray.pct > config.tray.emptyPct)
-      confirm('The tray still has food', `It holds about ${grams(tray.g ?? 0)}. Feed anyway?`, 'Feed anyway', go);
-    else go();
-  };
   const go = (page: 'feeding' | 'history' | 'settings') => router.push(`/device/${id}/${page}`);
   const calibrate = (what: string) => router.push(`/device/${id}/calibrate?what=${what}`);
   const slots = config.schedules.filter((s) => s.enabled).map(slotTime).join(', ');
@@ -41,13 +35,13 @@ export default function DeviceDashboard() {
         {d.online && d.appliedRev < d.configRev && <Notice tone="neutral">Sending your changes to the feeder.</Notice>}
         {live && !live.clock && <Notice tone="warning">The feeder does not know the time yet, so feed times cannot run. It needs internet once after a power cut.</Notice>}
 
-        <FoodCard title="Food jar" kind="jar" level={live?.jar} config={config.jar} onCalibrate={() => calibrate('jar')} />
-        <FoodCard title="Food tray" kind="tray" level={live?.tray} config={config.tray} onCalibrate={() => calibrate('tray')} />
+        <StockCard device={d} onCalibrate={() => calibrate('jar')} />
+        <ServedCard device={d} measuring={d.online && live?.gate !== 'closed'} />
 
         <Card>
           <Txt size="heading">Food gate</Txt>
           <Txt size="small" soft>{live?.gate === 'open' ? 'Open. It closes by itself after 10 seconds.' : feeding ? 'Feeding now.' : 'Closed.'}</Txt>
-          <Button icon="restaurant-outline" label={feeding ? 'Feeding' : 'Feed now'} onPress={feedNow} busy={busy === 'feed' || feeding} disabled={!d.online} />
+          <Button icon="restaurant-outline" label={feeding ? 'Feeding' : 'Feed now'} onPress={() => void run('feed', () => command(id, 'feed'))} busy={busy === 'feed' || feeding} disabled={!d.online} />
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Button kind="secondary" style={{ flex: 1 }} icon="lock-open-outline" label="Open" busy={busy === 'open'} disabled={!d.online || feeding}
               onPress={() => void run('open', () => command(id, 'gate_open'))} />
@@ -63,14 +57,9 @@ export default function DeviceDashboard() {
             <Txt size="heading">Water</Txt>
             <Txt size="hero">{live?.water.pct == null ? '–' : `${live.water.pct}%`}</Txt>
             <Pill {...waterState(d)} />
-            {live && <Txt size="small" soft>Sensor value {live.water.raw}. Refill {!config.water.refillEnabled ? 'turned off' : live.refill === 'on' ? 'running' : live.refill === 'fault' ? 'stopped' : 'ready'}.</Txt>}
+            {live && <Txt size="small" soft>Water tank: {live.tank ? 'Available' : 'Empty'}. Refill {live.refill === 'on' ? 'running' : 'off'}.</Txt>}
           </View>
         </Card>
-        {live?.refill === 'fault' && (
-          <Notice tone="critical" action={d.online ? { label: 'Try refilling again', onPress: () => void run('refill', () => command(id, 'refill_reset')) } : undefined}>
-            Refill stopped because the tray did not fill in time. Check the water supply, the pump and for leaks.
-          </Notice>
-        )}
 
         <Card>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -104,22 +93,43 @@ export default function DeviceDashboard() {
   );
 }
 
-function FoodCard({ title, kind, level, config, onCalibrate }: {
-  title: string; kind: 'jar' | 'tray'; level?: FoodLevel; config: ContainerConfig; onCalibrate: () => void;
-}) {
+function StockCard({ device: d, onCalibrate }: { device: Device; onCalibrate: () => void }) {
   const t = useTheme();
+  const level = d.live?.jar, config = d.config.jar;
   const full = config.points[config.points.length - 1]?.g;
   return (
     <Card style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}>
-      <Vessel kind={kind} pct={level?.pct ?? null} lowPct={config.lowPct} />
+      <Vessel kind="jar" pct={level?.pct ?? null} lowPct={config.lowPct} />
       <View style={{ flex: 1, gap: 6 }}>
-        <Txt size="heading">{title}</Txt>
+        <Txt size="heading">Remaining food stock</Txt>
         <Txt size="hero">{level?.g == null ? '–' : grams(level.g)}</Txt>
         {level?.pct != null && full ? <Txt size="small" soft>{level.pct}% of {grams(full)}{level.mm === null ? '' : `, ${cm(level.mm)} from sensor`}</Txt> : null}
         <Pill {...foodState(level, config)} />
+        {d.live && <Txt size="small" soft>Jar sensor: {d.live.jarFood ? 'Available' : 'Empty'}</Txt>}
         <Txt size="small" bold color={t.primary} onPress={onCalibrate} accessibilityRole="button" style={{ paddingVertical: 6 }}>
           {config.points.length ? 'Edit calibration' : 'Calibrate to see grams'}
         </Txt>
+      </View>
+    </Card>
+  );
+}
+
+/** Worked out from the drop in the jar. The tray's own sensor only tells whether there is food in it. */
+function ServedCard({ device: d, measuring }: { device: Device; measuring: boolean }) {
+  const t = useTheme();
+  const { totalG, lastG, lastAt } = d.served;
+  const limit = d.config.dailyLimitG;
+  return (
+    <Card style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}>
+      <View style={{ width: 96, alignItems: 'center' }}><Ionicons name="restaurant" size={56} color={t.tray} /></View>
+      <View style={{ flex: 1, gap: 6 }}>
+        <Txt size="heading">Food dispensed today</Txt>
+        <Txt size="hero">{grams(servedToday(d))}</Txt>
+        <Txt size="small" soft>{!lastAt ? 'Nothing dispensed yet' : `Last: ${lastG === null ? 'not measured' : grams(lastG)}, ${ago(lastAt).toLowerCase()}`}</Txt>
+        {limit > 0 && <Txt size="small" soft>{servedToday(d) >= limit ? `Daily limit of ${grams(limit)} reached. Automatic feeds are off until tomorrow.` : `Daily limit: ${grams(limit)}`}</Txt>}
+        <Txt size="small" soft>Total since setup: {grams(totalG)}</Txt>
+        {d.live && <Pill tone="neutral" icon="ellipse" label={d.live.trayFood ? 'Food in tray' : 'Tray empty'} />}
+        {measuring && <Pill tone="neutral" label="Updates when the gate has closed" />}
       </View>
     </Card>
   );

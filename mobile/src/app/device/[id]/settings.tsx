@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { SetupSteps } from '@/components/SetupSteps';
-import { Button, Card, confirm, Field, Loading, Notice, Screen, Stepper, Toggle, Txt, useAction } from '@/components/ui';
+import { Button, Card, confirm, Field, Loading, Notice, Screen, Stepper, Txt, useAction } from '@/components/ui';
 import { useDevice, useDevices } from '@/lib/devices';
 import type { Device } from '@/lib/types';
 
@@ -25,8 +25,7 @@ function Editor({ device: d }: { device: Device }) {
 
   const save = async () => {
     if (!name.trim()) return setError('Enter a name');
-    if (c.jar.emptyPct >= c.jar.lowPct || c.tray.emptyPct >= c.tray.lowPct) return setError('"Empty at" must be lower than "Low at".');
-    if (c.water.refillStartPct >= c.water.refillStopPct) return setError('Refill must start at a lower level than it stops.');
+    if (c.jar.emptyPct >= c.jar.lowPct) return setError('"Empty at" must be lower than "Low at".');
     if (c.feed.closedDeg === c.feed.openDeg) return setError('The open and closed gate angles must differ.');
     const ok = await run('save', async () => {
       if (name.trim() !== d.name) await store.rename(d.id, name.trim());
@@ -34,19 +33,12 @@ function Editor({ device: d }: { device: Device }) {
       await store.saveConfig(d.id, {
         targetTempC: c.targetTempC, tzOffsetMin: c.tzOffsetMin,
         feed: { ...d.config.feed, closedDeg: c.feed.closedDeg, openDeg: c.feed.openDeg },
-        jar: { ...c.jar, points: d.config.jar.points }, tray: { ...c.tray, points: d.config.tray.points },
+        jar: { ...c.jar, points: d.config.jar.points },
         water: { ...c.water, points: d.config.water.points },
       });
     });
     if (ok) router.back();
   };
-  const food = (what: 'jar' | 'tray', title: string) => (
-    <Card style={{ gap: 6 }}>
-      <Txt size="heading">{title} warnings</Txt>
-      <Stepper label="Low at" unit="%" min={5} max={95} step={5} value={c[what].lowPct} onChange={(lowPct) => setC({ ...c, [what]: { ...c[what], lowPct } })} />
-      <Stepper label="Empty at" unit="%" min={0} max={90} step={5} value={c[what].emptyPct} onChange={(emptyPct) => setC({ ...c, [what]: { ...c[what], emptyPct } })} />
-    </Card>
-  );
   const water = (change: Partial<typeof c.water>) => setC({ ...c, water: { ...c.water, ...change } });
 
   return (
@@ -57,20 +49,14 @@ function Editor({ device: d }: { device: Device }) {
         <Stepper label="Cool above" unit=" °C" min={0} max={60} value={c.targetTempC} onChange={(targetTempC) => setC({ ...c, targetTempC })} />
         <Stepper label="Time zone" min={-720} max={840} step={30} format={zone} value={c.tzOffsetMin} onChange={(tzOffsetMin) => setC({ ...c, tzOffsetMin })} />
       </Card>
-      {food('jar', 'Food jar')}
-      {food('tray', 'Food tray')}
       <Card style={{ gap: 6 }}>
-        <Txt size="heading">Water</Txt>
+        <Txt size="heading">Food stock warnings</Txt>
+        <Stepper label="Low at" unit="%" min={5} max={95} step={5} value={c.jar.lowPct} onChange={(lowPct) => setC({ ...c, jar: { ...c.jar, lowPct } })} />
+        <Stepper label="Empty at" unit="%" min={0} max={90} step={5} value={c.jar.emptyPct} onChange={(emptyPct) => setC({ ...c, jar: { ...c.jar, emptyPct } })} />
+      </Card>
+      <Card style={{ gap: 6 }}>
+        <Txt size="heading">Water warnings</Txt>
         <Stepper label="Low at" unit="%" min={5} max={95} step={5} value={c.water.lowPct} onChange={(lowPct) => water({ lowPct })} />
-        <Toggle label="Automatic refill" hint="Runs the water relay when the level drops." value={c.water.refillEnabled} onChange={(refillEnabled) => water({ refillEnabled })} />
-        {c.water.refillEnabled && (
-          <>
-            <Stepper label="Start below" unit="%" min={5} max={90} step={5} value={c.water.refillStartPct} onChange={(refillStartPct) => water({ refillStartPct })} />
-            <Stepper label="Stop at" unit="%" min={10} max={100} step={5} value={c.water.refillStopPct} onChange={(refillStopPct) => water({ refillStopPct })} />
-            <Stepper label="Time limit" unit=" s" min={5} max={600} step={5} value={c.water.refillMaxSec} onChange={(refillMaxSec) => water({ refillMaxSec })} />
-            <Txt size="small" soft>If the water has not reached the stop level by the time limit, the pump stops and you get an alert.</Txt>
-          </>
-        )}
       </Card>
       <Card style={{ gap: 6 }}>
         <Txt size="heading">Food gate</Txt>

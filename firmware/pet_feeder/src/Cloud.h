@@ -9,10 +9,9 @@ namespace Cloud {
   enum class State { Idle, Connecting, Online, Refused };
 
   void begin();
-  void configure(const String& server, const String& key); // reconnects with these
-  void loop();                                              // handles messages; call from loop()
+  void configure(const String& key); // reconnects with these
+  void publish(); // send the current values now instead of within 2 seconds
+  void loop();    // handles messages; call often
   State state();
-  String statusText();
-  bool validServer(const String& address);
   bool validKey(const String& key);
 }

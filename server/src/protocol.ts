@@ -6,11 +6,14 @@ const level = z.object({ mm: num, g: num, pct: num, st: z.enum(['ok', 'uncal', '
 
 export const telemetrySchema = z.object({
   jar: level,
-  tray: level,
   water: z.object({ raw: z.number(), pct: num, st: z.enum(['ok', 'fault']) }),
   temp: num,
   gate: z.enum(['closed', 'open', 'feeding']),
-  refill: z.enum(['off', 'on', 'fault']),
+  // The feeder's original on/off sensors: food in the jar, food in the tray, water in the tank.
+  jarFood: z.boolean(),
+  trayFood: z.boolean(),
+  tank: z.boolean(),
+  refill: z.enum(['off', 'on']),
   cooling: z.boolean(),
   clock: z.boolean(),
   status: z.string().max(80),
@@ -35,8 +38,8 @@ export const deviceMessage = z.discriminatedUnion('t', [
     t: z.literal('feed'),
     id: z.string().min(1).max(40),
     at: z.number(),
-    trigger: z.enum(['A', 'B', 'C', 'interval', 'manual']),
-    result: z.enum(['done', 'done_unchecked', 'jar_empty', 'tray_full', 'no_reading']),
+    trigger: z.enum(['A', 'B', 'C', 'interval', 'manual', 'gate']),
+    result: z.enum(['done', 'done_unchecked', 'stuck', 'limit', 'jar_empty', 'tray_full', 'no_reading']),
     before: num,
     after: num,
   }),
@@ -45,4 +48,4 @@ export const deviceMessage = z.discriminatedUnion('t', [
 ]);
 export type FeedMessage = Extract<z.infer<typeof deviceMessage>, { t: 'feed' }>;
 
-export const COMMANDS = ['feed', 'gate_open', 'gate_close', 'refill_reset', 'beep'] as const;
+export const COMMANDS = ['feed', 'gate_open', 'gate_close', 'beep'] as const;

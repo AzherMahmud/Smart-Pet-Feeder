@@ -57,8 +57,8 @@ async function socket(path: string, first: object) {
 const device = (key: string, hw = 'AA:BB', rev = 0) => socket('/ws/device', { t: 'hello', key, hw, fw: '1.0', rev });
 const phone = async (token: string) => { const s = await socket('/ws/app', { token }); await s.next('ready'); return s; };
 const tele = (over = {}) => ({
-  t: 'tele', jar: { mm: 100, g: 900, pct: 60, st: 'ok' }, tray: { mm: 50, g: 80, pct: 50, st: 'ok' },
-  water: { raw: 1800, pct: 60, st: 'ok' }, temp: 26.5, gate: 'closed', refill: 'off', cooling: true, clock: true,
+  t: 'tele', jar: { mm: 100, g: 900, pct: 60, st: 'ok' },
+  water: { raw: 1800, pct: 60, st: 'ok' }, temp: 26.5, gate: 'closed', jarFood: true, trayFood: false, tank: true, refill: 'off', cooling: true, clock: true,
   status: 'Ready', rssi: -60, ip: '10.0.0.2', ssid: 'home', up: 10, ...over,
 });
 
@@ -100,7 +100,7 @@ test('one user cannot see or change another user\'s device', async () => {
   assert.deepEqual((await api('GET', '/devices', bob)).body, []);
   for (const [method, path, body] of [
     ['GET', ''], ['PATCH', '', { name: 'x' }], ['DELETE', ''], ['POST', '/key'], ['DELETE', '/key'],
-    ['PUT', '/config', { intervalMin: 5 }], ['POST', '/commands', { name: 'feed' }], ['GET', '/readings'], ['GET', '/feeds'],
+    ['PUT', '/config', { intervalMin: 5 }], ['POST', '/commands', { name: 'feed' }], ['GET', '/readings'], ['GET', '/feeds'], ['GET', '/served'],
   ] as const) assert.equal((await api(method, `/devices/${d.id}${path}`, bob, body)).status, 404, `${method} ${path}`);
   assert.equal((await api('GET', `/devices/${d.id}`)).status, 401);
 });
@@ -178,7 +178,6 @@ test('settings are validated, sent to the device and acknowledged', async () => 
     { jar: { points: [], lowPct: 5, emptyPct: 20 } },
     { schedules: [{ enabled: true, hour: 24, minute: 0 }] },
     { water: { ...d.config.water, points: [400, 300, 500, 600, 700] } },
-    { water: { ...d.config.water, refillStartPct: 90 } },
     { targetTempC: 'hot' }, { unknown: 1 },
   ]) assert.equal((await put(bad)).status, 400, JSON.stringify(bad));
   // A board that already has the current settings is not sent them again.
@@ -209,6 +208,80 @@ test('feeds are stored once, and a failed one raises an alert', async () => {
   link.send(feed); await link.next('ack');
   assert.equal((await api('GET', `/devices/${d.id}/feeds`, token)).body.length, 1);
   assert.deepEqual((await api('GET', '/alerts', token)).body.map((a: any) => a.kind), ['feed_failed']);
+});
+
+test('food served is worked out from the drop in the jar', async () => {
+  const token = await signup();
+  const { device: d, key } = await addDevice(token);
+  assert.deepEqual([d.served.todayG, d.served.totalG, d.served.lastG], [0, 0, null]);
+  const app = await phone(token);
+  const link = await device(key); await link.next('welcome');
+  const now = Math.floor(Date.now() / 1000), DAY = 86_400;
+  const feed = async (id: string, at: number, before: number | null, after: number | null, over = {}) => {
+    link.send({ t: 'feed', id, at, trigger: 'manual', result: 'done', before, after, ...over });
+    return (await app.next('feed')).served;
+  };
+  let s = await feed('old', now - 3 * DAY, 700, 650);
+  assert.deepEqual([s.todayG, s.totalG], [0, 50]);
+  s = await feed('a', now - 2, 650, 610);
+  assert.deepEqual([s.todayG, s.totalG, s.lastG], [40, 90, 40]);
+  s = await feed('b', now - 1, 610, 585, { trigger: 'gate' }); // opened by hand
+  assert.deepEqual([s.todayG, s.totalG, s.lastG], [65, 115, 25]);
+  s = await feed('c', now, 585, 740); // the jar was refilled during the feed
+  assert.deepEqual([s.todayG, s.totalG, s.lastG], [65, 115, 0]);
+  s = await feed('d', now + 1, null, null, { result: 'done_unchecked' });
+  assert.deepEqual([s.todayG, s.totalG, s.lastG], [65, 115, null]);
+  assert.equal((await api('GET', `/devices/${d.id}`, token)).body.served.totalG, 115);
+  const days = async (n: number) => (await api('GET', `/devices/${d.id}/served?days=${n}`, token)).body.map((x: any) => [x.g, x.feeds]);
+  assert.deepEqual(await days(1), [[65, 4]]);
+  assert.deepEqual(await days(7), [[65, 4], [50, 1]]);
+});
+
+test('a stuck feed raises an alert that the next good feed closes', async () => {
+  const token = await signup();
+  const { device: d, key } = await addDevice(token);
+  const app = await phone(token);
+  const link = await device(key); await link.next('welcome');
+  const feed = (id: string, over: object) => link.send({ t: 'feed', id, at: Math.floor(Date.now() / 1000), trigger: 'A', result: 'done', before: 400, after: 350, ...over });
+  feed('s1', { result: 'stuck', after: 399 });
+  assert.equal((await app.next('alert')).kind, 'feed_stuck');
+  feed('s2', { result: 'limit', after: 400 }); feed('s3', { trigger: 'gate' }); // neither shows that feeding works
+  await link.next('ack'); await link.next('ack'); await link.next('ack');
+  assert.equal((await api('GET', '/alerts', token)).body[0].resolvedAt, null);
+  feed('s4', {});
+  assert.equal((await app.next('alertResolved')).kind, 'feed_stuck');
+  assert.equal((await api('GET', `/devices/${d.id}/feeds`, token)).body.length, 4);
+});
+
+test('the daily limit is off by default, saved, sent and validated', async () => {
+  const token = await signup();
+  const { device: d, key } = await addDevice(token);
+  assert.equal(d.config.dailyLimitG, 0);
+  await pg.query("UPDATE devices SET config = config - 'dailyLimitG' WHERE id = $1", [d.id]); // a feeder added earlier
+  assert.equal((await api('GET', `/devices/${d.id}`, token)).body.config.dailyLimitG, 0);
+  const link = await device(key); await link.next('welcome');
+  const put = (dailyLimitG: unknown) => api('PUT', `/devices/${d.id}/config`, token, { dailyLimitG });
+  assert.equal((await put(200)).status, 200);
+  assert.equal((await link.next('cfg')).cfg.dailyLimitG, 200);
+  for (const bad of [-1, 6000, 1.5, 'x']) assert.equal((await put(bad)).status, 400);
+});
+
+test('the on/off jar sensor alone raises the empty alert', async () => {
+  const token = await signup();
+  const { key } = await addDevice(token);
+  const app = await phone(token);
+  const link = await device(key); await link.next('welcome');
+  for (let i = 0; i < 3; i++) link.send(tele({ jarFood: false }));
+  assert.equal((await app.next('alert')).kind, 'jar_empty');
+});
+
+test('a feeder saved with the old tray settings can still be changed', async () => {
+  const token = await signup();
+  const { device: d } = await addDevice(token);
+  await pg.query(`UPDATE devices SET config = config || '{"tray":{"points":[],"lowPct":25,"emptyPct":10},"water":{"points":[400,1400,1950,2020,2175],"lowPct":25,"refillEnabled":true}}' WHERE id = $1`, [d.id]);
+  const res = await api('PUT', `/devices/${d.id}/config`, token, { intervalMin: 60 });
+  assert.equal(res.status, 200); assert.equal(res.body.config.tray, undefined);
+  assert.equal(res.body.config.water.refillEnabled, undefined);
 });
 
 test('alerts open after repeated readings, resolve, and cover offline', async () => {

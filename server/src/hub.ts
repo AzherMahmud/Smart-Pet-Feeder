@@ -3,6 +3,7 @@ import type { WebSocket } from 'ws';
 import { alertConditions, type AlertDef } from './alerts.ts';
 import type { Db } from './db.ts';
 import { deviceMessage, helloSchema, type FeedMessage, type Telemetry } from './protocol.ts';
+import { served } from './served.ts';
 import { parseDeviceId, sameHash, sha256 } from './secrets.ts';
 
 const HELLO_TIMEOUT = 10_000;
@@ -196,8 +197,8 @@ export class Hub {
     if (Date.now() - link.lastSample < this.opts.sampleMs) return;
     link.lastSample = Date.now();
     await this.db.query(
-      `INSERT INTO readings (device_id, jar_g, jar_pct, tray_g, tray_pct, water_pct, temp_c) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [link.id, l.jar.g, l.jar.pct, l.tray.g, l.tray.pct, l.water.pct, l.temp]);
+      `INSERT INTO readings (device_id, jar_g, jar_pct, water_pct, temp_c) VALUES ($1,$2,$3,$4,$5)`,
+      [link.id, l.jar.g, l.jar.pct, l.water.pct, l.temp]);
     await this.db.query('UPDATE devices SET last_seen = now(), last_telemetry = $2 WHERE id = $1', [link.id, JSON.stringify(l)]);
   }
 
@@ -208,7 +209,15 @@ export class Hub {
       [link.id, m.id, m.at, m.trigger, m.result, m.before, m.after]);
     link.ws.send(JSON.stringify({ t: 'ack', id: m.id }));
     if (!rows.length) return;
-    this.notify(link.userId, { t: 'feed', id: link.id });
+    const { tzOffsetMin } = await this.thresholds(link.id);
+    this.notify(link.userId, { t: 'feed', id: link.id, served: await served(this.db, link.id, tzOffsetMin) });
+    if (m.result === 'stuck') {
+      link.openAlerts.add('feed_stuck');
+      await this.raiseAlert(link.id, link.userId,
+        { kind: 'feed_stuck', severity: 'critical', message: 'No food came out at the last feed. It may be stuck' });
+    } else if (m.result === 'done' && m.trigger !== 'gate' && link.openAlerts.has('feed_stuck')) {
+      await this.resolveAlert(link, 'feed_stuck'); // food is moving again
+    }
     if (m.result === 'jar_empty') {
       await this.raiseAlert(link.id, link.userId,
         { kind: 'feed_failed', severity: 'critical', message: 'Feeding failed: the food jar is empty' }, true);

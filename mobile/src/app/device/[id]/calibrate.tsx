@@ -9,13 +9,13 @@ import { useTheme } from '@/lib/theme';
 import type { CalPoint, Device } from '@/lib/types';
 
 export default function Calibrate() {
-  const { id, what } = useLocalSearchParams<{ id: string; what: 'jar' | 'tray' | 'water' }>();
+  const { id, what } = useLocalSearchParams<{ id: string; what: 'jar' | 'water' }>();
   const d = useDevice(id);
   if (!d) return <Loading />;
   return (
     <>
-      <Stack.Screen options={{ title: what === 'water' ? 'Water calibration' : `Calibrate food ${what}` }} />
-      {what === 'water' ? <Water device={d} /> : <Food device={d} what={what} />}
+      <Stack.Screen options={{ title: what === 'water' ? 'Water calibration' : 'Calibrate food jar' }} />
+      {what === 'water' ? <Water device={d} /> : <Food device={d} />}
     </>
   );
 }
@@ -32,14 +32,14 @@ function useSave(d: Device) {
 
 const parse = (text: string) => (text.trim() ? Number(text.trim().replace(',', '.')) : NaN);
 
-function Food({ device: d, what }: { device: Device; what: 'jar' | 'tray' }) {
+function Food({ device: d }: { device: Device }) {
   const t = useTheme();
-  const config = d.config[what];
+  const config = d.config.jar;
   const [points, setPoints] = useState<CalPoint[]>(config.points);
   const [distance, setDistance] = useState('');
   const [weight, setWeight] = useState('');
   const { busy, error, save, setError } = useSave(d);
-  const live = d.online ? (d.live?.[what].mm ?? null) : null;
+  const live = d.online ? (d.live?.jar.mm ?? null) : null;
 
   const add = () => {
     const mm = distance.trim() ? Math.round(parse(distance) * 10) : live;
@@ -56,8 +56,8 @@ function Food({ device: d, what }: { device: Device; what: 'jar' | 'tray' }) {
   };
   const submit = () => {
     if (points.length === 1) return setError('Add at least 2 rows');
-    if (points.length && points[0].g !== 0) return setError(`Add a row with 0 g: the distance when the ${what} is empty.`);
-    void save({ [what]: { ...config, points } });
+    if (points.length && points[0].g !== 0) return setError('Add a row with 0 g: the distance when the jar is empty.');
+    void save({ jar: { ...config, points } });
   };
 
   return (
@@ -80,7 +80,7 @@ function Food({ device: d, what }: { device: Device; what: 'jar' | 'tray' }) {
             </Pressable>
           </View>
         ))}
-        {!points.length && <Txt size="small" soft style={{ paddingTop: 8 }}>No rows yet. Start with the empty {what} (0 g).</Txt>}
+        {!points.length && <Txt size="small" soft style={{ paddingTop: 8 }}>No rows yet. Start with the empty jar (0 g).</Txt>}
       </Card>
       <Card>
         <Txt size="heading">Add or replace a row</Txt>

@@ -7,6 +7,7 @@ namespace Settings {
 FeederConfig config;
 int revision = 0;
 NetworkSettings network;
+Served served;
 static Preferences store;
 static uint32_t fired[3];
 
@@ -30,19 +31,15 @@ static bool parse(const String& json, FeederConfig& c) {
     c.slots[i].minute = s["minute"] | 0;
   }
   c.intervalMin = d["intervalMin"] | 0;
+  c.dailyLimitG = max(0, d["dailyLimitG"] | 0);
   c.targetTempC = d["targetTempC"] | c.targetTempC;
   c.tzOffsetMin = d["tzOffsetMin"] | c.tzOffsetMin;
   c.cycles = constrain(d["feed"]["cycles"] | c.cycles, 1, 30);
   c.closedDeg = constrain(d["feed"]["closedDeg"] | c.closedDeg, 0, 180);
   c.openDeg = constrain(d["feed"]["openDeg"] | c.openDeg, 0, 180);
   readContainer(d["jar"], c.jar);
-  readContainer(d["tray"], c.tray);
   JsonObjectConst w = d["water"];
   for (int i = 0; i < 5; i++) c.waterPoints[i] = w["points"][i] | c.waterPoints[i];
-  c.refillEnabled = w["refillEnabled"] | c.refillEnabled;
-  c.refillStartPct = w["refillStartPct"] | c.refillStartPct;
-  c.refillStopPct = w["refillStopPct"] | c.refillStopPct;
-  c.refillMaxSec = constrain(w["refillMaxSec"] | c.refillMaxSec, 5, 600);
   return true;
 }
 
@@ -52,13 +49,13 @@ void load() {
   network.password = store.getString("pass", "");
   network.name = store.getString("name", "Pet Feeder");
   network.key = store.getString("key", "");
-  network.server = store.getString("server", DEFAULT_SERVER);
   FeederConfig saved;
   if (parse(store.getString("cfg", ""), saved)) {
     config = saved;
     revision = store.getInt("rev", 0);
   }
   store.getBytes("fired", fired, sizeof(fired));
+  store.getBytes("served", &served, sizeof(served));
 }
 
 bool applyConfig(const String& json, int rev) {
@@ -82,7 +79,6 @@ void saveNetwork(const NetworkSettings& n) {
   store.putString("pass", n.password);
   store.putString("name", n.name);
   store.putString("key", n.key);
-  store.putString("server", n.server);
 }
 
 void saveName(const String& name) {
@@ -90,6 +86,8 @@ void saveName(const String& name) {
   network.name = name;
   store.putString("name", name);
 }
+
+void saveServed() { store.putBytes("served", &served, sizeof(served)); }
 
 uint32_t lastFired(int slot) { return fired[slot]; }
 void setLastFired(int slot, uint32_t minute) {

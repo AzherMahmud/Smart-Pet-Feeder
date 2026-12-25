@@ -20,12 +20,13 @@ function Editor({ device: d }: { device: Device }) {
   const [slots, setSlots] = useState(d.config.schedules);
   const [interval, setIntervalMin] = useState(d.config.intervalMin);
   const [cycles, setCycles] = useState(d.config.feed.cycles);
+  const [limit, setLimit] = useState(d.config.dailyLimitG);
   const edit = (i: number, change: Partial<Slot>) => setSlots(slots.map((s, j) => (i === j ? { ...s, ...change } : s)));
 
   const save = async () => {
     const times = slots.filter((s) => s.enabled).map(slotTime);
     if (new Set(times).size < times.length) return setError('Two feed times are the same. Change one of them.');
-    if (await run('save', () => saveConfig(d.id, { schedules: slots, intervalMin: interval, feed: { ...d.config.feed, cycles } }))) router.back();
+    if (await run('save', () => saveConfig(d.id, { schedules: slots, intervalMin: interval, dailyLimitG: limit, feed: { ...d.config.feed, cycles } }))) router.back();
   };
 
   return (
@@ -45,7 +46,11 @@ function Editor({ device: d }: { device: Device }) {
       <Card style={{ gap: 6 }}>
         <Toggle label="Repeat feeding" hint="Feeds again and again after a set number of minutes, when the tray is empty." value={interval > 0} onChange={(on) => setIntervalMin(on ? 60 : 0)} />
         {interval > 0 && <Stepper label="Every" value={interval} min={5} max={1440} step={5} unit=" min" onChange={setIntervalMin} />}
-        {interval > 0 && d.config.tray.points.length < 2 && <Notice tone="warning">Repeat feeding only runs after the food tray is calibrated, so it cannot overfill the tray.</Notice>}
+      </Card>
+      <Card style={{ gap: 6 }}>
+        <Toggle label="Daily limit" hint="Stops feed times and repeat feeding for the rest of the day." value={limit > 0} onChange={(on) => setLimit(on ? 200 : 0)} />
+        {limit > 0 && <Stepper label="Limit" value={limit} min={10} max={5000} step={10} unit=" g" onChange={setLimit} />}
+        {limit > 0 && <Txt size="small" soft>Counts all food dispensed today. The feed that reaches the limit is finished, so the total can go over by up to one portion. "Feed now" always works.</Txt>}
       </Card>
       <Card style={{ gap: 6 }}>
         <Stepper label="Portion" value={cycles} min={1} max={30} unit={cycles === 1 ? ' turn' : ' turns'} onChange={setCycles} />

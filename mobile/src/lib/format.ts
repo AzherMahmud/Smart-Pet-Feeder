@@ -32,6 +32,10 @@ export function waterState(d: Device): { label: string; tone: Tone } {
   return w.pct <= d.config.water.lowPct ? { label: 'Low', tone: 'warning' } : { label: 'Available', tone: 'good' };
 }
 
+/** Today's total, or 0 when the last known total is from an earlier day. */
+export const servedToday = (d: Device) =>
+  d.served.day === new Date(Date.now() + d.config.tzOffsetMin * 60_000).toISOString().slice(0, 10) ? d.served.todayG : 0;
+
 export const connection = (d: Device): { label: string; tone: Tone } =>
   !d.hasKey ? { label: 'Key revoked', tone: 'critical' }
     : d.online ? { label: 'Online', tone: 'good' }
@@ -48,12 +52,14 @@ export function nextFeed(d: Device): string | null {
 }
 
 export const TRIGGERS: Record<FeedEvent['trigger'], string> = {
-  A: 'Feed time A', B: 'Feed time B', C: 'Feed time C', interval: 'Repeat feeding', manual: 'Feed now',
+  A: 'Feed time A', B: 'Feed time B', C: 'Feed time C', interval: 'Repeat feeding', manual: 'Feed now', gate: 'Gate opened by hand',
 };
 export const RESULTS: Record<FeedEvent['result'], { label: string; tone: Tone }> = {
   done: { label: 'Fed', tone: 'good' },
   done_unchecked: { label: 'Fed, amount not measured', tone: 'neutral' },
+  stuck: { label: 'Failed: no food came out', tone: 'critical' },
+  limit: { label: 'Skipped: daily limit', tone: 'neutral' },
   jar_empty: { label: 'Failed: jar empty', tone: 'critical' },
   tray_full: { label: 'Skipped: tray has food', tone: 'neutral' },
-  no_reading: { label: 'Skipped: no tray reading', tone: 'warning' },
+  no_reading: { label: 'Skipped: no food reading', tone: 'warning' },
 };

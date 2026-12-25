@@ -18,11 +18,13 @@ struct WaterLevel {
 };
 
 namespace Sensors {
-  extern FoodLevel jar, tray;
+  extern FoodLevel jar;
   extern WaterLevel water;
-  extern float temperature; // NAN when the DHT11 does not answer
+  extern float airTemperature; // set by main.cpp; sound travels faster in warm air
 
   void begin();
-  /** Call often. Ultrasonic readings pause while the servo shakes the food. */
-  void loop(bool feeding);
+  void loop(); // call often
+  /** Forgets earlier distances, so the next level comes only from readings taken after this. */
+  void restartJar();
+  bool jarSettled(); // enough new readings since then
 }

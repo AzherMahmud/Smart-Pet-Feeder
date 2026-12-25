@@ -1,7 +1,6 @@
 #include "Cloud.h"
-#include "Display.h"
-#include "Feeder.h"
-#include "Relays.h"
+#include "FeedLog.h"
+#include "FeederData.h"
 #include "Sensors.h"
 #include "Settings.h"
 #include "config.h"
@@ -27,15 +26,6 @@ static std::atomic<State> current{State::Idle};
 static std::atomic<uint32_t> session{0};    // goes up with every accepted connection
 
 State state() { return current; }
-String statusText() {
-  switch (current.load()) {
-    case State::Online: return "Server online";
-    case State::Refused: return "Key refused";
-    case State::Connecting: return "Server offline";
-    default: return "Not set up";
-  }
-}
-
 // ---- Address and key checks ----
 static bool parseServer(String a, bool& tls, String& h, uint16_t& p) {
   a.trim();
@@ -50,7 +40,6 @@ static bool parseServer(String a, bool& tls, String& h, uint16_t& p) {
   p = number;
   return h.length() && h.indexOf('/') < 0 && h.indexOf(' ') < 0 && number > 0 && number < 65536;
 }
-bool validServer(const String& a) { bool t; String h; uint16_t p; return parseServer(a, t, h, p); }
 bool validKey(const String& k) {
   if (k.length() != 44 || !k.startsWith("PF-") || k[11] != '-') return false;
   for (unsigned i = 3; i < k.length(); i++) if (i != 11 && !isUpperCase(k[i]) && !(k[i] >= '2' && k[i] <= '9')) return false;
@@ -119,9 +108,9 @@ void begin() {
   xTaskCreatePinnedToCore(task, "cloud", 12288, nullptr, 1, nullptr, 0);
 }
 
-void configure(const String& server, const String& newKey) {
+void configure(const String& newKey) {
   xSemaphoreTake(lock, portMAX_DELAY);
-  if (!parseServer(server, secure, host, port)) host = "";
+  if (!parseServer(SERVER_URL, secure, host, port)) host = "";
   key = newKey;
   xSemaphoreGive(lock);
   current = State::Connecting;
@@ -147,20 +136,24 @@ static void addFood(JsonObject o, const FoodLevel& l) {
 }
 
 static void sendTelemetry() {
+  if (!feederData.status.length()) return; // nothing measured yet: empty values would look like an empty jar
   JsonDocument d;
   d["t"] = "tele";
   addFood(d["jar"].to<JsonObject>(), Sensors::jar);
-  addFood(d["tray"].to<JsonObject>(), Sensors::tray);
   JsonObject w = d["water"].to<JsonObject>();
   w["raw"] = Sensors::water.raw;
   number(w["pct"].to<JsonVariant>(), Sensors::water.pct, Sensors::water.ok);
   w["st"] = Sensors::water.ok ? "ok" : "fault";
-  number(d["temp"].to<JsonVariant>(), Sensors::temperature, !isnan(Sensors::temperature));
-  d["gate"] = Feeder::gate();
-  d["refill"] = Relays::refill();
-  d["cooling"] = Relays::cooling();
-  d["clock"] = Feeder::now() != 0;
-  d["status"] = Feeder::status();
+  number(d["temp"].to<JsonVariant>(), feederData.temperature, feederData.temperatureKnown);
+  // The original on/off sensors
+  d["jarFood"] = feederData.jarFood == "Available";
+  d["trayFood"] = feederData.foodTray == "Available";
+  d["tank"] = feederData.waterTank == "Available";
+  d["gate"] = gateState();
+  d["refill"] = feederData.pump ? "on" : "off";
+  d["cooling"] = feederData.cooling;
+  d["clock"] = FeedLog::now() != 0;
+  d["status"] = feederData.status;
   d["rssi"] = WiFi.RSSI();
   d["ip"] = WiFi.localIP().toString();
   d["ssid"] = WiFi.SSID();
@@ -169,13 +162,13 @@ static void sendTelemetry() {
 }
 
 static void sendEvents() {
-  if (!Feeder::now()) return; // the time is needed to date them
-  for (int i = 0; i < Feeder::eventCount(); i++) {
-    const FeedEvent& e = Feeder::event(i);
+  if (!FeedLog::now()) return; // the time is needed to date them
+  for (int i = 0; i < FeedLog::count(); i++) {
+    const FeedEvent& e = FeedLog::event(i);
     JsonDocument d;
     d["t"] = "feed";
     d["id"] = e.id;
-    d["at"] = e.at ? e.at : Feeder::now();
+    d["at"] = e.at ? e.at : FeedLog::now();
     d["trigger"] = e.trigger;
     d["result"] = e.result;
     number(d["before"].to<JsonVariant>(), roundf(e.before), !isnan(e.before));
@@ -185,13 +178,7 @@ static void sendEvents() {
 }
 
 static void runCommand(const char* id, const String& name) {
-  const char* error = nullptr;
-  if (name == "feed") error = Feeder::feed("manual");
-  else if (name == "gate_open") error = Feeder::openGate() ? nullptr : "Already feeding";
-  else if (name == "gate_close") error = Feeder::closeGate() ? nullptr : "Already feeding";
-  else if (name == "refill_reset") Relays::resetRefill();
-  else if (name == "beep") Feeder::beep(3, 150);
-  else error = "Unknown command";
+  const char* error = onCommand(name);
   JsonDocument d;
   d["t"] = "cmdAck";
   d["id"] = id;
@@ -207,7 +194,7 @@ static void handle(char* text) {
   if (type == "welcome" || type == "cfg") {
     if (type == "welcome") {
       Settings::saveName(d["name"] | Settings::network.name.c_str());
-      if (!Feeder::now()) { // no internet time yet: use the server's
+      if (!FeedLog::now()) { // no internet time yet: use the server's
         timeval tv = {(time_t)(d["time"] | 0L), 0};
         settimeofday(&tv, nullptr);
       }
@@ -217,15 +204,18 @@ static void handle(char* text) {
     serializeJson(d["cfg"], cfg);
     int rev = d["rev"] | 0;
     if (!Settings::applyConfig(cfg, rev)) return;
-    if (type == "cfg") { Display::message("Settings saved", "from the app", 2000); Feeder::beep(1, 100); }
+    onSettings();
     JsonDocument ack;
     ack["t"] = "cfgAck";
     ack["rev"] = rev;
     send(ack);
-  } else if (type == "ack") Feeder::removeEvent(d["id"] | "");
+  } else if (type == "ack") FeedLog::remove(d["id"] | "");
   else if (type == "cmd") runCommand(d["id"] | "", d["name"] | "");
-  else if (type == "denied") Display::message("Key refused", d["error"] | "", 5000);
+  else if (type == "denied") Serial.printf("Server refused the key: %s\n", d["error"] | "");
 }
+
+static bool statusChanged = false;
+void publish() { statusChanged = true; }
 
 void loop() {
   char* text;
@@ -236,9 +226,9 @@ void loop() {
   static int sentEvents = 0;
   bool fresh = seen != session;
   seen = session;
-  if (fresh || millis() - lastTelemetry >= 2000) { lastTelemetry = millis(); sendTelemetry(); }
+  if (fresh || statusChanged || millis() - lastTelemetry >= 2000) { lastTelemetry = millis(); statusChanged = false; sendTelemetry(); }
   // Send new events at once, and unconfirmed ones again every 10 seconds.
-  if (fresh || Feeder::eventCount() > sentEvents || millis() - lastEvents >= 10000) { lastEvents = millis(); sendEvents(); }
-  sentEvents = Feeder::eventCount();
+  if (fresh || FeedLog::count() > sentEvents || millis() - lastEvents >= 10000) { lastEvents = millis(); sendEvents(); }
+  sentEvents = FeedLog::count();
 }
 }

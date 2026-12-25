@@ -1,7 +1,7 @@
 /**
  * Pretends to be an ESP32, for testing without hardware.
  *   npm run simulate -- <device key> [server address]
- * It feeds on command and on schedule, drains the tray, and refills its water.
+ * It feeds on command and on schedule, and refills its water.
  */
 import { WebSocket } from 'ws';
 
@@ -9,7 +9,7 @@ const [key, server = 'http://localhost:8080'] = process.argv.slice(2);
 if (!key) { console.error('Usage: npm run simulate -- <device key> [server address]'); process.exit(1); }
 
 const hw = `SIM-${key.slice(3, 11)}`;
-let cfg: any = null, rev = 0, jar = 500, tray = 40, water = 70, gate = 'closed', refill = 'off', status = 'Ready';
+let cfg: any = null, rev = 0, jar = 500, water = 70, gate = 'closed', refill = 'off', status = 'Ready';
 let lastMinute = -1, stopped = false;
 const started = Date.now();
 
@@ -23,11 +23,18 @@ function connect() {
     const portion = Math.min(jar, 60);
     gate = 'feeding'; status = 'Feeding';
     setTimeout(() => {
-      jar -= portion; tray += portion; gate = 'closed'; status = 'Feed done';
+      jar -= portion; fedAt = Date.now(); gate = 'closed'; status = 'Feed done';
       send({ t: 'feed', id: `${Date.now()}`, at: Math.floor(Date.now() / 1000), trigger,
         result: before > 70 ? 'done' : 'jar_empty', before, after: jar });
     }, 3000);
     return true;
+  };
+
+  let opened = 0, fedAt = 0;
+  const closeGate = () => {
+    if (gate !== 'open') return;
+    gate = 'closed'; status = 'Gate closed';
+    send({ t: 'feed', id: `${Date.now()}`, at: Math.floor(Date.now() / 1000), trigger: 'gate', result: 'done', before: opened, after: jar });
   };
 
   const level = (g: number, full: number, c: any) => {
@@ -42,10 +49,9 @@ function connect() {
 
   const timer = setInterval(() => {
     if (!cfg) return;
-    tray = Math.max(0, tray - 0.4);
     water = refill === 'on' ? water + 4 : Math.max(0, water - 0.1);
-    if (cfg.water.refillEnabled && water < cfg.water.refillStartPct) refill = 'on';
-    if (water >= cfg.water.refillStopPct) refill = 'off';
+    if (water < 20) refill = 'on';
+    if (water >= 80) refill = 'off';
     const now = new Date(Date.now() + cfg.tzOffsetMin * 60_000);
     const minute = now.getUTCHours() * 60 + now.getUTCMinutes();
     if (minute !== lastMinute) {
@@ -53,8 +59,9 @@ function connect() {
       cfg.schedules.forEach((s: any, i: number) => { if (s.enabled && s.hour * 60 + s.minute === minute) feed('ABC'[i]); });
     }
     const temp = Math.round((27 + Math.sin(Date.now() / 60_000) * 2) * 10) / 10;
-    send({ t: 'tele', jar: level(jar, 750, cfg.jar), tray: level(tray, 200, cfg.tray),
+    send({ t: 'tele', jar: level(jar, 750, cfg.jar),
       water: { raw: Math.round(400 + water * 17), pct: Math.round(water), st: 'ok' }, temp, gate, refill,
+      jarFood: jar > 70, trayFood: Date.now() - fedAt < 60_000, tank: refill === 'off',
       cooling: temp > cfg.targetTempC, clock: true, status, rssi: -58, ip: '192.168.1.50', ssid: 'Simulated',
       up: Math.floor((Date.now() - started) / 1000) });
   }, 2000);
@@ -70,10 +77,11 @@ function connect() {
       let ok = true;
       if (m.name === 'feed') ok = feed('manual');
       if (m.name === 'gate_open') {
+        if (gate === 'closed') { opened = jar; jar = Math.max(0, jar - 25); }
         gate = 'open'; status = 'Gate open';
-        setTimeout(() => { if (gate === 'open') { gate = 'closed'; status = 'Gate closed'; } }, 10_000);
+        setTimeout(closeGate, 10_000);
       }
-      if (m.name === 'gate_close') { gate = 'closed'; status = 'Gate closed'; }
+      if (m.name === 'gate_close') closeGate();
       send({ t: 'cmdAck', id: m.id, ok, msg: ok ? 'OK' : 'Already feeding' });
     }
   });

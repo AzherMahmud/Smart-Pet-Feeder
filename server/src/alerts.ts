@@ -10,16 +10,15 @@ export interface AlertDef { kind: string; severity: 'info' | 'warning' | 'critic
 export function alertConditions(l: Telemetry, c: DeviceConfig): [string, AlertDef | null | undefined][] {
   const make = (kind: string, severity: AlertDef['severity'], message: string, active: boolean | undefined) =>
     [kind, active === undefined ? undefined : active ? { kind, severity, message } : null] as [string, AlertDef | null | undefined];
-  const { jar, tray, water } = l;
+  const { jar, water } = l;
+  // The on/off sensor counts too, because it is the one that stops the feeder from feeding.
+  const empty = !l.jarFood || (jar.pct !== null && jar.pct <= c.jar.emptyPct);
   return [
-    make('jar_empty', 'critical', 'Food jar is empty', jar.pct === null ? undefined : jar.pct <= c.jar.emptyPct),
+    make('jar_empty', 'critical', 'Food jar is empty', empty),
     make('jar_low', 'warning', 'Food jar is running low',
-      jar.pct === null ? undefined : jar.pct > c.jar.emptyPct && jar.pct <= c.jar.lowPct),
-    make('tray_empty', 'info', 'Food tray is empty', tray.pct === null ? undefined : tray.pct <= c.tray.emptyPct),
+      jar.pct === null ? undefined : !empty && jar.pct <= c.jar.lowPct),
     make('water_low', 'warning', 'Water is low', water.pct === null ? undefined : water.pct <= c.water.lowPct),
-    make('refill_fault', 'critical', 'Water refill stopped: the level did not rise in time', l.refill === 'fault'),
     make('jar_sensor', 'warning', 'Food jar sensor is not responding', jar.st === 'fault'),
-    make('tray_sensor', 'warning', 'Food tray sensor is not responding', tray.st === 'fault'),
     make('water_sensor', 'warning', 'Water sensor is not responding', water.st === 'fault'),
     make('temp_sensor', 'warning', 'Temperature sensor is not responding', l.temp === null),
   ];

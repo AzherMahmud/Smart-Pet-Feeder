@@ -4,7 +4,7 @@ import { useDevices } from '@/lib/devices';
 import { useSession } from '@/lib/session';
 
 export default function Account() {
-  const { session, server, api, logout } = useSession();
+  const { session, api, logout } = useSession();
   const { connected } = useDevices();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -14,7 +14,6 @@ export default function Account() {
     <Screen>
       <Card style={{ gap: 0 }}>
         <Row icon="mail-outline" label="Email" value={session?.email} />
-        <Row icon="server-outline" label="Server" value={server} />
         <Row icon="pulse-outline" label="Live updates" value={connected ? 'Connected' : 'Reconnecting'} last />
       </Card>
       <Card>

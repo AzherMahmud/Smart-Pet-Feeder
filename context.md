@@ -101,15 +101,20 @@ Expo app  <--HTTPS + WebSocket-->  Node server  <--WebSocket-->  many ESP32s
 ```
 
 - `server/`: Node + TypeScript. The only component that holds the database password.
-- `firmware/pet_feeder/`: modular Arduino sketch.
+- `firmware/pet_feeder/`: PlatformIO project, Arduino framework.
 - `mobile/`: React Native, Expo, TypeScript.
 
 ### Decisions, and assumptions still to be confirmed by the owner
 
+- **The owner's original sketch is the base of the firmware** (`main.cpp`). Its pins, sensors,
+  relay rules, feeding steps and LCD screens stay as they were. Do not restructure it. Decided by the owner:
+  keypad removed, MQTT replaced by the Render server, ultrasonic over the jar, button opens setup,
+  and a new feeder opens its own setup Wi-Fi by itself (the old fixed Wi-Fi `pet` is gone).
 - "Door open/close" means the servo food gate (40/70 degrees). **Assumed.**
-- The new water sensor on GPIO 32 replaces the one on GPIO 34 and controls refill. **Assumed.**
-- New pins: jar ultrasonic 25 (trig) / 26 (echo), tray ultrasonic 27 / 14, water 32, setup
-  button 33 to GND. **Proposed, check against the wiring.**
+- The sensor on GPIO 34 still starts the water pump. The new one on GPIO 32 shows the level and stops
+  the pump at 80%; it may run again below 70%.
+- New pins: jar ultrasonic 25 (trig) / 26 (echo), water 32, setup
+  button 33 to GND.
 - 5V HC-SR04 echo outputs need a voltage divider down to 3.3V.
 - Food weight is interpolated from known-weight calibration points entered in the app.
   Until a container has at least two points it reports "not calibrated", never a guess.
@@ -130,25 +135,48 @@ Expo app  <--HTTPS + WebSocket-->  Node server  <--WebSocket-->  many ESP32s
 - **History** is one sample every 15 minutes, kept for 90 days.
 - **Alerts** need 3 matching readings in a row to open or close.
 
+### One sensor, two values
+
+The ultrasonic sensor over the jar is the only one that measures grams. The original sensors on
+18 (jar) and 19 (tray) say only "Available" or "Empty", and still decide whether a feed runs.
+
+- **Remaining stock:** distance turned into grams with the calibration rows, all the time.
+- **Food dispensed:** jar weight before the gate opens, minus its weight after the gate closes
+  and the food has settled (4.5 s). This covers feeds and opening the gate by hand. The ESP32
+  sends both weights in the `feed` message and `server/src/served.ts` adds up the drops.
+- Changes while the gate is closed only change the stock: refilling is not negative food, and
+  scooping food out by hand is not a serving.
+- Accuracy: 1 mm is about 6 g in this jar, so small portions are rough.
+
 ### Feeding rules
 
 - Jar empty: never feeds, and raises an alert.
 - Tray has food: feed times and repeat feeding skip; "Feed now" still works.
-- Tray sensor failed or not calibrated: feed times still run, repeat feeding does not.
+- A feed time starts in the first 20 seconds of its minute (the original needed second 0 exactly,
+  which "Feed now" or a slow loop could miss) and is saved, so a restart cannot feed twice.
 - The gate closes by itself 10 seconds after "Open".
+- Daily limit: the ESP32 counts all food served today and skips automatic feeds once the limit is reached.
+  A feed it could not measure counts as the last known portion.
+- A feed that lowers the jar by less than 5 g is "stuck": the buzzer sounds and the app shows an alert
+  until a later feed works.
 
 ### Source map
 
 - `server/src/app.ts` API routes; `hub.ts` live connections; `alerts.ts` alert rules;
-  `secrets.ts` hashing and keys; `schema.sql` tables; `test/` tests; `tools/simulator.ts` fake feeder
-- `firmware/pet_feeder/config.h` pins; `Sensors` measuring; `Feeder` gate, rules and feed times;
-  `Relays` refill and cooling; `Portal` setup page; `Cloud` server link; `Display` LCD; `Settings` flash storage
+  `secrets.ts` hashing and keys; `served.ts` food dispensed; `schema.sql` tables; `test/` tests; `tools/simulator.ts` fake feeder
+- `firmware/pet_feeder/platformio.ini` board and libraries; `src/config.h` pins; `main.cpp` the original
+  sketch; `Sensors` food and water level; `FeedLog` food served; `SetupButton`; `Portal` setup page; `Cloud` server link; `Settings` flash storage
 - `mobile/src/app` screens; `mobile/src/lib` data and connection; `mobile/src/components` shared UI
 
 ### Known limits
 
+- The grams in the tray are not measured, so food eaten or left over is unknown.
+- As in the original, the feeder waits for Wi-Fi when it starts. Without it, no feeds run.
+- If the water level sensor gives no reading, nothing but the original sensor stops the pump.
+- Feeds made without internet wait in the ESP32's memory (the last 10). A power cut before it
+  reconnects loses them, and the dispensed total then misses them.
 - Wi-Fi details and the key are stored unencrypted in the ESP32's flash. Someone holding the
   board could read them. Encrypting requires permanently changing the chip (eFuses).
-- With an `http://` server address, traffic on the local network is not encrypted. Use
-  `https://` for anything beyond home testing.
+- The server address (Render, `https://`) is built into the app (`mobile/src/lib/api.ts`) and the
+  firmware (`config.h`). Changing it means a new app build and flashing every feeder.
 - No password reset by email and no phone push notifications yet.

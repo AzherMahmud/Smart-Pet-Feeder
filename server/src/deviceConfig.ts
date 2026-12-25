@@ -28,6 +28,7 @@ export const configSchema = z.strictObject({
     minute: z.int().min(0).max(59),
   })).length(3),
   intervalMin: z.int().min(0).max(1440),
+  dailyLimitG: z.int().min(0).max(5000).default(0), // stops automatic feeds; 0 = no limit
   targetTempC: z.int().min(0).max(60),
   tzOffsetMin: z.int().min(-720).max(840),
   feed: z.strictObject({
@@ -36,16 +37,12 @@ export const configSchema = z.strictObject({
     openDeg: z.int().min(0).max(180),
   }).refine((f) => f.closedDeg !== f.openDeg, 'Open and closed angles must differ'),
   jar: container,
-  tray: container,
-  water: z.strictObject({
+  // Not strict: feeders added earlier still have refill settings here, which are dropped.
+  water: z.object({
     points: z.array(z.int().min(0).max(4095)).length(5)
       .refine((p) => p.every((v, i) => i === 0 || v > p[i - 1]), 'Each water value must be larger than the one before'),
     lowPct: pct,
-    refillEnabled: z.boolean(),
-    refillStartPct: pct,
-    refillStopPct: pct,
-    refillMaxSec: z.int().min(5).max(600),
-  }).refine((w) => w.refillStartPct < w.refillStopPct, 'Refill must start below the level where it stops'),
+  }),
 });
 
 export type DeviceConfig = z.infer<typeof configSchema>;
@@ -71,13 +68,13 @@ export const defaultConfig: DeviceConfig = {
     { enabled: false, hour: 20, minute: 0 },
   ],
   intervalMin: 0,
+  dailyLimitG: 0,
   targetTempC: 25,
   tzOffsetMin: 360,
-  feed: { cycles: 10, closedDeg: 40, openDeg: 70 },
+  feed: { cycles: 3, closedDeg: 40, openDeg: 70 },
   jar: { points: jarPoints, lowPct: 20, emptyPct: 5 },
-  tray: { points: [], lowPct: 25, emptyPct: 10 },
   water: {
     points: [400, 1400, 1950, 2020, 2175],
-    lowPct: 25, refillEnabled: true, refillStartPct: 20, refillStopPct: 80, refillMaxSec: 60,
+    lowPct: 25,
   },
 };
